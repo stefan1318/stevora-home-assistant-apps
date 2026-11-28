@@ -94,3 +94,13 @@ button.adaptive-device{display:flex;align-items:center;gap:14px;text-align:left;
 .adaptive-device small{display:block;margin-top:5px}
 .device-sheet .adaptive-measurements:empty{display:none}
 .device-sheet .setpoint strong{font-size:clamp(2rem,9vw,4rem);white-space:nowrap}
+
+.update-summary{display:flex;align-items:start;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.update-summary dl{display:flex;gap:1rem 2rem;flex-wrap:wrap;margin:0}
+.update-summary dt,.update-history time{color:var(--muted);font-size:.85rem}
+.update-summary dd{margin:.35rem 0 0}
+.update-progress{display:flex;gap:.65rem;align-items:center}
+.update-progress progress{width:min(100%,28rem);accent-color:#69cefa}
+.update-history{list-style:none;margin:0;padding:0}
+.update-history li{display:flex;align-items:baseline;flex-wrap:wrap;gap:.4rem 1rem;padding:.55rem 0;border-top:1px solid var(--border)}
+.update-diagnostic{color:#ffd7a3}

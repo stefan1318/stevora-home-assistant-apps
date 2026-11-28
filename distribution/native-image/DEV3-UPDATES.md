@@ -53,3 +53,31 @@ An official image only accepts newer releases staged from the official feed.
 Unversioned uploads remain available on Dev4 enrollment builds. In the lab,
 enroll and boot the initial official version before testing rejection of a
 previous version and bootloader rollback to the known-good slot.
+
+## Update Center 2.0
+
+Dev4 development starts from the accepted LAB baseline `1.1.1` on UTM and
+Raspberry Pi 4. The installed STEVORA version and channel come from
+`/usr/share/stevora-os/release-feed` in the booted slot. A staged release
+cannot change that display. An unversioned image displays an unknown version.
+
+The administrator can trigger a release check immediately. Automatic checks
+run every 30 minutes. The last successful check records when a valid feed
+response was obtained. It may be followed by a separate download or signature
+error. Transfer progress reports the bytes written for the current download.
+The gateway verifies checksum, publisher signature and RAUC compatible
+hardware before making an update available. It checks the signature and
+hardware again on the install path. Installation still requires an explicit
+administrator approval.
+
+The data partition retains a rolling history of 30 observed boots and update
+outcomes. A restart into the previous version after an interrupted or
+unsuccessful activation is recorded as such. History starts when a version
+with Update Center 2.0 first boots. It cannot reconstruct earlier installs.
+
+CI tests interrupted and rejected downloads, insufficient cache space and
+wrong hardware metadata. It signs and verifies synthetic bundles with real
+RAUC and rejects a signer outside the trusted keyring. Go tests simulate
+power loss, first boot of the new slot and fallback to the previous slot by
+reopening the persisted journal with different boot IDs. A power cut against
+a running guest or physical Pi remains VM/hardware acceptance.

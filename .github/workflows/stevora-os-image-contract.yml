@@ -36,6 +36,11 @@ jobs:
       - name: Test gateway authorization and release contracts
         working-directory: distribution/native-image/gateway
         run: go test ./...
+      - name: Verify publisher signatures with real RAUC bundles
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rauc squashfs-tools
+          bash distribution/native-image/tests/release-signing.sh
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

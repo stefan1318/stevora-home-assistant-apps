@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,11 +10,11 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -73,6 +74,7 @@ func readFeed() *releaseFeed {
 	}
 	return nil
 }
+
 // Pre-release images retain local bundle enrollment. An official image only
 // accepts staged releases selected against its installed STEVORA version.
 func (f *releaseFeed) usesOfficialReleaseFeed() bool {
@@ -86,11 +88,13 @@ func (f *releaseFeed) tagPrefix() string {
 	return stableTagPrefix
 }
 
-func (f *releaseFeed) cached() string {
+func (f *releaseFeed) cached() string { return f.cachedIn(updateDir) }
+
+func (f *releaseFeed) cachedIn(dir string) string {
 	if f == nil {
 		return ""
 	}
-	files, _ := filepath.Glob(filepath.Join(updateDir, f.Board+"-"+f.tagPrefix()+"*.raucb"))
+	files, _ := filepath.Glob(filepath.Join(dir, f.Board+"-"+f.tagPrefix()+"*.raucb"))
 	best := f.Installed
 	for _, path := range files {
 		tag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), f.Board+"-"), ".raucb")
@@ -104,8 +108,12 @@ func (f *releaseFeed) cached() string {
 	return best
 }
 func (f *releaseFeed) path(tag string) string {
-	return filepath.Join(updateDir, f.Board+"-"+tag+".raucb")
+	return f.pathIn(updateDir, tag)
 }
+func (f *releaseFeed) pathIn(dir, tag string) string {
+	return filepath.Join(dir, f.Board+"-"+tag+".raucb")
+}
+
 var releaseDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 func newest(releases []githubRelease, floor, name string) (string, releaseAsset) {
@@ -126,26 +134,63 @@ func newest(releases []githubRelease, floor, name string) (string, releaseAsset)
 	}
 	return best, selected
 }
-func (f *releaseFeed) poll() error {
-	cert := publisherCert()
-	if cert == "" {
-		return nil
+
+type releasePoller struct {
+	feed        *releaseFeed
+	state       *updateState
+	client      *http.Client
+	metadataURL string
+	downloadURL string
+	cert        func() string
+	space       func(string, int64) bool
+	verify      func(context.Context, string, string) error
+	mu          sync.Mutex
+}
+
+func enoughSpace(dir string, bytes int64) bool {
+	var disk syscall.Statfs_t
+	return syscall.Statfs(dir, &disk) == nil && disk.Bavail*uint64(disk.Bsize) >= uint64(bytes)+(256<<20)
+}
+
+func (p *releasePoller) start() bool {
+	if p.feed == nil || !p.mu.TryLock() {
+		return false
 	}
-	client := &http.Client{Timeout: 45 * time.Minute}
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+releaseRepo+"/releases?per_page=100", nil)
-	resp, err := client.Do(req)
+	p.state.transfer("checking", "", "", 0, 0)
+	go func() {
+		defer p.mu.Unlock()
+		if err := p.poll(); err != nil {
+			p.state.transfer("error", err.Error(), "", 0, 0)
+			log.Printf("STEVORA release discovery: %v", err)
+		}
+	}()
+	return true
+}
+
+func (p *releasePoller) poll() error {
+	cert := p.cert()
+	if cert == "" {
+		return errors.New("publisher_missing")
+	}
+	resp, err := p.client.Get(p.metadataURL)
 	if err != nil {
-		return err
+		return errors.New("feed_unavailable")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("release list HTTP %d", resp.StatusCode)
+		return errors.New("feed_unavailable")
 	}
 	var releases []githubRelease
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&releases); err != nil {
-		return err
+	if json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&releases) != nil {
+		return errors.New("feed_invalid")
 	}
-	previous := f.cached()
+	if p.state.checked(time.Now().UTC()) != nil {
+		return errors.New("journal_error")
+	}
+
+	dir := p.state.dir
+	f := p.feed
+	previous := f.cachedIn(dir)
 	floor := f.Installed
 	if previous != "" {
 		floor = previous
@@ -154,69 +199,100 @@ func (f *releaseFeed) poll() error {
 	tag, selected := newest(releases, floor, name)
 	size := selected.Size
 	if size == 0 {
+		if previous != "" {
+			p.state.transfer("ready", "", previous, 0, 0)
+		} else {
+			p.state.transfer("current", "", "", 0, 0)
+		}
 		return nil
 	}
-	if err = os.MkdirAll(updateDir, 0700); err != nil {
-		return err
+	if !p.space(dir, size) {
+		return errors.New("insufficient_space")
 	}
-	var disk syscall.Statfs_t
-	if syscall.Statfs(updateDir, &disk) != nil || disk.Bavail*uint64(disk.Bsize) < uint64(size)+(256<<20) {
-		return errors.New("insufficient update cache space")
-	}
-	asset, err := client.Get("https://github.com/" + releaseRepo + "/releases/download/" + tag + "/" + name)
+	p.state.transfer("downloading", "", tag, 0, size)
+	asset, err := p.client.Get(p.downloadURL + "/" + tag + "/" + name)
 	if err != nil {
-		return err
+		return errors.New("download_interrupted")
 	}
 	defer asset.Body.Close()
 	if asset.StatusCode != 200 {
-		return fmt.Errorf("release asset HTTP %d", asset.StatusCode)
+		return errors.New("asset_unavailable")
 	}
-	file, err := os.CreateTemp(updateDir, "release-*.part")
+
+	file, err := os.CreateTemp(dir, "release-*.part")
 	if err != nil {
-		return err
+		return errors.New("cache_error")
 	}
 	defer os.Remove(file.Name())
 	digest := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(asset.Body, size+1))
+	progress := &downloadProgress{state: p.state, tag: tag, total: size}
+	n, err := io.Copy(io.MultiWriter(file, digest, progress), io.LimitReader(asset.Body, size+1))
+	syncErr := file.Sync()
 	closeErr := file.Close()
-	if err != nil || closeErr != nil || n != size {
-		return errors.New("incomplete release download")
+	if err != nil || syncErr != nil || closeErr != nil || n != size {
+		return errors.New("download_interrupted")
 	}
 	if fmt.Sprintf("sha256:%x", digest.Sum(nil)) != selected.Digest {
-		return errors.New("release checksum verification failed")
+		return errors.New("invalid_checksum")
 	}
-	if err = exec.Command("rauc", "--keyring", cert, "info", file.Name()).Run(); err != nil {
-		return errors.New("release signature verification failed")
-	}
-	if err = os.Rename(file.Name(), f.path(tag)); err != nil {
+	p.state.transfer("verifying", "", tag, n, size)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err = p.verify(ctx, cert, file.Name()); err != nil {
 		return err
 	}
-	if previous != "" {
-		os.Remove(f.path(previous))
+	if os.Rename(file.Name(), f.pathIn(dir, tag)) != nil {
+		return errors.New("cache_error")
 	}
+	if previous != "" {
+		os.Remove(f.pathIn(dir, previous))
+	}
+	p.state.transfer("ready", "", tag, n, size)
 	return nil
 }
-func (f *releaseFeed) monitor() {
-	if f == nil {
+
+type downloadProgress struct {
+	state           *updateState
+	tag             string
+	total, received int64
+}
+
+func (p *downloadProgress) Write(data []byte) (int, error) {
+	p.received += int64(len(data))
+	p.state.transfer("downloading", "", p.tag, min(p.received, p.total), p.total)
+	return len(data), nil
+}
+
+func (p *releasePoller) cleanCache(bootID string) {
+	if p.feed == nil {
 		return
 	}
-	// An interrupted transfer is never offered as an installable bundle.
-	files, _ := filepath.Glob(filepath.Join(updateDir, "release-*.part"))
-	for _, p := range files {
-		os.Remove(p)
+	f := p.feed
+	dir := p.state.dir
+	patterns := []string{"release-*.part"}
+	pending := p.state.read().Pending
+	if pending == nil || pending.BootID != bootID || pending.Phase != "installing" {
+		patterns = append(patterns, "upload-*.raucb", "installing-release.raucb")
 	}
-	// Remove bundles superseded by the currently booted system.
-	bundles, _ := filepath.Glob(filepath.Join(updateDir, f.Board+"-"+f.tagPrefix()+"*.raucb"))
-	for _, p := range bundles {
-		tag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), f.Board+"-"), ".raucb")
+	for _, pattern := range patterns {
+		files, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, file := range files {
+			os.Remove(file)
+		}
+	}
+	bundles, _ := filepath.Glob(filepath.Join(dir, f.Board+"-"+f.tagPrefix()+"*.raucb"))
+	for _, file := range bundles {
+		tag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), f.Board+"-"), ".raucb")
 		if releaseNumber(tag) <= releaseNumber(f.Installed) {
-			os.Remove(p)
+			os.Remove(file)
 		}
 	}
-	for {
-		if err := f.poll(); err != nil {
-			log.Printf("STEVORA release discovery: %v", err)
-		}
-		time.Sleep(30 * time.Minute)
+}
+func (p *releasePoller) monitor() {
+	p.start()
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
+	for range ticker.C {
+		p.start()
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -29,7 +28,25 @@ func publisherCert() string {
 // Core validates the caller on every request, including status reads.
 func newUpdateHandler(core *url.URL) http.Handler {
 	feed := readFeed()
-	go feed.monitor()
+	state := loadUpdateState(updateDir)
+	boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	bootID := strings.TrimSpace(string(boot))
+	verify := func(ctx context.Context, cert, bundle string) error {
+		return verifyTarget(ctx, cert, bundle, runRAUC)
+	}
+	poller := &releasePoller{
+		feed: feed, state: state, client: &http.Client{Timeout: 45 * time.Minute},
+		metadataURL: "https://api.github.com/repos/" + releaseRepo + "/releases?per_page=100",
+		downloadURL: "https://github.com/" + releaseRepo + "/releases/download",
+		cert:        publisherCert, space: enoughSpace, verify: verify,
+	}
+	if feed != nil {
+		if err := state.observeBoot(feed.Installed, bootID, time.Now().UTC()); err != nil {
+			state.transfer("error", "journal_error", "", 0, 0)
+		}
+		poller.cleanCache(bootID)
+		go poller.monitor()
+	}
 	var install sync.Mutex
 	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,20 +69,58 @@ func newUpdateHandler(core *url.URL) http.Handler {
 			return
 		}
 		cert := publisherCert()
-		boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 		statusFile := filepath.Join(updateDir, "status")
 		last, _ := os.ReadFile(statusFile)
 		status := "idle"
-		if prefix := strings.TrimSpace(string(boot)) + " "; strings.HasPrefix(string(last), prefix) {
+		if prefix := bootID + " "; strings.HasPrefix(string(last), prefix) {
 			status = strings.TrimPrefix(string(last), prefix)
 		}
+		snapshot := state.read()
+		if snapshot.Pending != nil && snapshot.Pending.BootID == bootID {
+			status = snapshot.Pending.Phase
+		}
 		if r.Method == "GET" {
+			snapshot.Pending = nil
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{"publisher_configured": cert != "", "status": status, "downloaded_release": feed.cached(), "manual_upload_allowed": !feed.usesOfficialReleaseFeed()})
+			channel, installed, board := "", "", ""
+			if feed != nil {
+				board = feed.Board
+				channel = "Stable"
+				if feed.tagPrefix() == labTagPrefix {
+					channel = "LAB"
+				}
+				if feed.usesOfficialReleaseFeed() {
+					installed = strings.TrimPrefix(feed.Installed, feed.tagPrefix())
+				}
+			}
+			json.NewEncoder(w).Encode(struct {
+				updateSnapshot
+				Publisher bool   `json:"publisher_configured"`
+				Status    string `json:"status"`
+				Staged    string `json:"downloaded_release"`
+				Manual    bool   `json:"manual_upload_allowed"`
+				Installed string `json:"installed_version"`
+				Channel   string `json:"channel"`
+				Target    string `json:"target"`
+			}{
+				snapshot, cert != "", status, feed.cached(), !feed.usesOfficialReleaseFeed(), installed, channel, board,
+			})
 			return
 		}
 		if r.Method != "POST" {
 			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		if r.URL.Query().Get("action") == "check" {
+			if r.Header.Get("Origin") != requestOrigin(r) {
+				http.Error(w, "Invalid origin", http.StatusBadRequest)
+			} else if feed == nil {
+				http.Error(w, "Release feed unavailable", http.StatusConflict)
+			} else if !poller.start() {
+				http.Error(w, "Check already in progress", http.StatusConflict)
+			} else {
+				w.WriteHeader(http.StatusAccepted)
+			}
 			return
 		}
 		staged := r.URL.Query().Get("release")
@@ -91,7 +146,9 @@ func newUpdateHandler(core *url.URL) http.Handler {
 		}
 		defer install.Unlock()
 		latest, _ := os.ReadFile(statusFile)
-		if strings.TrimSpace(string(latest)) == strings.TrimSpace(string(boot))+" reboot_required" || status == "reboot_required" {
+		pending := state.read().Pending
+		if strings.TrimSpace(string(latest)) == bootID+" reboot_required" ||
+			(pending != nil && pending.BootID == bootID && pending.Phase != "failed") {
 			http.Error(w, "Restart the VM to activate the pending update", 409)
 			return
 		}
@@ -119,8 +176,7 @@ func newUpdateHandler(core *url.URL) http.Handler {
 				http.Error(w, "Cannot stage update", 500)
 				return
 			}
-			var disk syscall.Statfs_t
-			if syscall.Statfs(updateDir, &disk) != nil || disk.Bavail*uint64(disk.Bsize) < uint64(r.ContentLength)+(256<<20) {
+			if !enoughSpace(updateDir, r.ContentLength) {
 				http.Error(w, "Insufficient staging space", 507)
 				return
 			}
@@ -138,26 +194,32 @@ func newUpdateHandler(core *url.URL) http.Handler {
 			}
 			bundle = f.Name()
 		}
-		record := func(s string) error {
-			return writeAtomic(statusFile, []byte(strings.TrimSpace(string(boot))+" "+s), 0600)
-		}
-		// RAUC checks bundle integrity and the board/slot configuration at install.
-		if err = exec.CommandContext(r.Context(), "rauc", "--keyring", cert, "info", bundle).Run(); err != nil {
-			http.Error(w, "Bundle signature verification failed", 400)
+		ctx, cancelVerify := context.WithTimeout(r.Context(), 2*time.Minute)
+		err = verify(ctx, cert, bundle)
+		cancelVerify()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err = record("installing"); err != nil {
+		source := ""
+		if feed != nil {
+			source = feed.Installed
+		}
+		if bootID == "" || state.mark(&pendingInstall{staged, source, bootID, "installing"}) != nil {
 			http.Error(w, "Cannot persist update state", 500)
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		installContext, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		if err = exec.CommandContext(ctx, "rauc", "install", bundle).Run(); err != nil {
-			record("failed")
+		if err = exec.CommandContext(installContext, "rauc", "install", bundle).Run(); err != nil {
+			_ = state.mark(&pendingInstall{staged, source, bootID, "failed"})
 			http.Error(w, "RAUC installation failed", 500)
 			return
 		}
-		record("reboot_required")
+		if state.mark(&pendingInstall{staged, source, bootID, "reboot_required"}) != nil {
+			http.Error(w, "RAUC installed the update but could not persist the reboot status", 500)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

@@ -602,17 +602,94 @@
       '<section class="panel"><h2>'+esc(t("installed"))+'</h2><div class="filters"><input data-search type="search" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+(installed.map(a=>appCard(a)).join("")||(state.appErrors.apps?"":empty()))+'</div></section>'+
       '<section class="panel"><h2>'+esc(t("available"))+'</h2><div class="cards">'+(catalog.filter(a=>!installedIds.has(a.slug)).map(a=>appCard(a,true)).join("")||(state.appErrors.store?"":empty()))+'</div></section>';
   }
-  async function updateRequest(file,release){
-    const response=await fetch("/stevora-update"+(release?"?release="+encodeURIComponent(release):""),{method:file||release?"POST":"GET",
+  async function updateRequest(file,release,check=false){
+    const query=check?"?action=check":release?"?release="+encodeURIComponent(release):"";
+    const response=await fetch("/stevora-update"+query,{method:file||release||check?"POST":"GET",
       headers:{Authorization:"Bearer "+state.token,...(file||release?{"X-Stevora-Update-Approval":"install"}:{}),...(file?{"Content-Type":"application/octet-stream"}:{})},
       body:file||undefined,cache:"no-store"});
     if(!response.ok)throw new Error((await response.text()).slice(0,160));return response;
   }
-  function osUpload(){
-    const info=state.updateInfo;
-    const status=info?.publisher_configured?(info.status||"idle"):tr("Необходим е доверен сертификат на издателя.","A trusted publisher certificate is required.");
-    return '<section class="panel"><h2>STEVORA OS Update</h2><p>'+esc(status)+'</p>'+(info?.downloaded_release?'<form data-form="os-release"><button>'+esc(tr("Инсталирай ","Install ")+info.downloaded_release)+'</button></form>':'')+(info?.manual_upload_allowed!==false?'<form class="update-upload" data-form="os-update"><input type="file" name="bundle" accept=".raucb" required><button '+(!info?.publisher_configured?'disabled':'')+'>'+esc(tr("Инсталирай подписан пакет","Install signed bundle"))+'</button></form>':'')+'</section>';
+  const updateLabels={
+    idle:["Готовност","Idle"], checking:["Проверява за обновявания","Checking for updates"],
+    current:["Няма по-нова версия в този канал","No newer version on this channel"],
+    downloading:["Изтегляне","Downloading"], verifying:["Проверка на пакета","Verifying bundle"],
+    ready:["Наличен е проверен пакет","Verified update ready"], error:["Проблем при проверка или изтегляне","Check or download failed"],
+    installing:["Инсталиране в неактивния дял","Installing to the inactive slot"],
+    reboot_required:["Изисква се рестарт за активиране","Restart required to activate"],
+    failed:["Инсталирането не бе успешно","Installation failed"],
+    publisher_missing:["Необходим е доверен сертификат на издателя.","A trusted publisher certificate is required."],
+    feed_unavailable:["Каналът за обновяване е недостъпен.","The release feed is unavailable."],
+    feed_invalid:["Каналът върна невалиден отговор.","The release feed returned an invalid response."],
+    insufficient_space:["Няма достатъчно свободно място за изтегляне.","Insufficient free space for the download."],
+    download_interrupted:["Изтеглянето е прекъснато. Можеш да провериш отново.","The download was interrupted. You can check again."],
+    asset_unavailable:["Пакетът не може да се изтегли от канала.","The bundle is unavailable from the feed."],
+    invalid_checksum:["Контролната сума на изтегления пакет не съвпада.","The downloaded bundle checksum does not match."],
+    invalid_signature:["Подписът на пакета е невалиден.","The bundle signature is invalid."],
+    wrong_target:["Пакетът е за друг хардуерен модел.","The bundle is for a different hardware target."],
+    rauc_status_unavailable:["RAUC не потвърди съвместимостта на пакета.","RAUC could not confirm bundle compatibility."],
+    cache_error:["Пакетът не можа да се запази.","Could not save the bundle."],
+    journal_error:["Историята на обновяванията не можа да се запази.","Could not save the update journal."],
+    booted:["Заредена версия","Booted version"], activated:["Активирано обновяване","Update activated"],
+    previous_version_booted:["Заредена предишна версия","Booted a previous version"],
+  };
+  const updateLabel=key=>updateLabels[key]?tr(...updateLabels[key]):key;
+  const updateVersion=tag=>(tag||"").replace(/^stevora-os-(lab-)?v/,"");
+  function updateDate(value){
+    if(!value)return tr("Все още няма","None yet");
+    const date=new Date(value);
+    return Number.isNaN(date.getTime())?t("unknown"):date.toLocaleString(locale);
   }
+  function osStatus(info){
+    const busy=["checking","downloading","verifying"].includes(info?.phase);
+    const install=info?.status && info.status!=="idle";
+    const status=info?updateLabel(install?info.status:info.phase||"idle"):tr("Състоянието е недостъпно","Update status unavailable");
+    const diagnostic=info?.diagnostic || (info && !info.publisher_configured?"publisher_missing":"");
+    const percentage=info?.total_bytes>0?Math.min(100,Math.floor(info.downloaded_bytes*100/info.total_bytes)):null;
+    const history=Array.isArray(info?.history)?info.history.slice().reverse():[];
+    return '<div class="update-summary"><dl>'+
+      '<div><dt>'+esc(tr("Инсталирана версия","Installed version"))+'</dt><dd><strong>'+esc(info?.installed_version||t("unknown"))+'</strong></dd></div>'+
+      '<div><dt>'+esc(tr("Канал","Channel"))+'</dt><dd>'+esc(info?.channel||t("unknown"))+'</dd></div>'+
+      '<div><dt>'+esc(tr("Последна успешна проверка","Last successful check"))+'</dt><dd>'+esc(updateDate(info?.last_check))+'</dd></div>'+
+      '</dl><button type="button" data-update-check '+(!info?.channel||busy?'disabled':'')+'>'+esc(tr("Провери сега","Check now"))+'</button></div>'+
+      '<p role="status">'+esc(status+(info?.candidate?" · "+updateVersion(info.candidate):""))+'</p>'+
+      (percentage!==null?'<div class="update-progress"><progress max="100" value="'+percentage+'" aria-label="'+esc(tr("Изтегляне","Download"))+'"></progress><span>'+percentage+'%</span></div>':'')+
+      (diagnostic?'<p class="update-diagnostic">'+esc(updateLabel(diagnostic))+'</p>':'')+
+      '<h3>'+esc(tr("История на инсталираните версии","Installed version history"))+'</h3>'+
+      (history.length?'<ol class="update-history">'+history.map(row=>'<li><strong>'+esc(updateVersion(row.release))+'</strong><span>'+esc(updateLabel(row.result))+'</span><time>'+esc(updateDate(row.at))+'</time></li>').join("")+'</ol>':
+        '<p>'+esc(tr("Все още няма записани зареждания.","No recorded boots yet."))+'</p>');
+  }
+  function osInstallActions(info){
+    const installing=["installing","reboot_required"].includes(info?.status);
+    return (info?.downloaded_release?'<form data-form="os-release"><button '+(installing?'disabled':'')+'>'+esc(tr("Инсталирай ","Install ")+updateVersion(info.downloaded_release))+'</button></form>':'')+
+      (info?.manual_upload_allowed!==false?'<form class="update-upload" data-form="os-update"><input type="file" name="bundle" accept=".raucb" required><button '+(!info?.publisher_configured||installing?'disabled':'')+'>'+esc(tr("Инсталирай подписан пакет","Install signed bundle"))+'</button></form>':'');
+  }
+  function osUpload(){
+    return '<section class="panel"><h2>STEVORA OS Update</h2><div data-os-status>'+osStatus(state.updateInfo)+'</div><div data-os-actions>'+osInstallActions(state.updateInfo)+'</div></section>';
+  }
+  let refreshingUpdate=false, installingUpdate=false;
+  async function refreshUpdateCenter(){
+    if(refreshingUpdate||state.view!=="updates"||!state.admin||!state.connected)return;
+    refreshingUpdate=true;
+    const token=state.token;
+    try{
+      const info=await updateRequest().then(response=>response.json());
+      if(state.token!==token||state.view!=="updates")return;
+      const old=state.updateInfo;
+      state.updateInfo=info;
+      const status=q("[data-os-status]"), actions=q("[data-os-actions]");
+      if(status&&JSON.stringify(old)!==JSON.stringify(info))status.innerHTML=osStatus(info);
+      if(actions&&!installingUpdate&&!actions.querySelector("input")?.files.length&&osInstallActions(old)!==osInstallActions(info)){
+        actions.innerHTML=osInstallActions(info);
+      }
+    }catch(e){
+      if(state.token===token&&state.view==="updates"&&state.updateInfo){
+        state.updateInfo=null;
+        const status=q("[data-os-status]");
+        if(status)status.innerHTML=osStatus(null);
+      }
+    }finally{refreshingUpdate=false;}
+  }
+  setInterval(refreshUpdateCenter,1500);
   function systemView(){
     if(!state.admin)return hdr(t("system"))+empty(t("notAdmin"));
     const cards=Object.entries(state.system).map(([k,data])=>
@@ -1113,6 +1190,12 @@
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.coreSettings){openCoreSettings(btn.dataset.coreSettings,btn.textContent);return;}
     if(btn.hasAttribute("data-voice")){try{await toggleVoice();}catch(e){notice(formatError(e),true);}return;}
+    if(btn.hasAttribute("data-update-check")){
+      btn.disabled=true;
+      try{await updateRequest(null,null,true);await refreshUpdateCenter();}
+      catch(e){notice(formatError(e),true);btn.disabled=false;}
+      return;
+    }
     if(btn.id==="begin-auth"){startAuth();return}
     if(btn.id==="logout"){resetSession();showLogin();return}
     if(btn.id==="lang-toggle"){
@@ -1180,9 +1263,9 @@
     try{
       if(["os-update","os-release"].includes(form.dataset.form)){
         const release=form.dataset.form==="os-release" && state.updateInfo?.downloaded_release;
-        const file=form.elements.bundle?.files[0];if(!state.admin||(!file&&!release)||!confirm(tr("Инсталиране в неактивния системен дял?","Install to the inactive OS slot?")))return;
-        const submit=form.querySelector("button");submit.disabled=true;
-        try{await updateRequest(file,release);await loadAdmin("updates");renderContent();notice(tr("Пакетът е инсталиран. Рестартирай за активиране.","Package installed. Restart to activate."));}finally{submit.disabled=false;}
+        const file=form.elements.bundle?.files[0];if(installingUpdate||!state.admin||(!file&&!release)||!confirm(tr("Инсталиране в неактивния системен дял?","Install to the inactive OS slot?")))return;
+        const submit=form.querySelector("button");submit.disabled=true;installingUpdate=true;
+        try{await updateRequest(file,release);await loadAdmin("updates");renderContent();notice(tr("Пакетът е инсталиран. Рестартирай за активиране.","Package installed. Restart to activate."));}finally{submit.disabled=false;installingUpdate=false;}
       }
       if(form.dataset.form==="assist"){const message=form.querySelector('input[name="message"]').value;await chat(message)}
       if(form.dataset.form==="add-integration")await addIntegration(form);

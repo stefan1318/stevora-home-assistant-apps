@@ -24,6 +24,13 @@ with sync_playwright() as pw:
     startup = "nav();initAuth().catch(e=>showLogin(formatError(e)));"
     assert startup in app
     memory_page.add_script_tag(content=app.replace(startup, """
+      window.updateTest = {
+        open(info) {
+          state.admin=true; state.connected=true; state.view="updates";
+          state.updateInfo=info;
+          document.querySelector("#screen").innerHTML=osUpload();
+        }
+      };
       window.controlTest = {
         render() {
           const items = [
@@ -111,4 +118,25 @@ with sync_playwright() as pw:
     memory_page.get_by_role("button",name="Hall light").click()
     expect(memory_page.get_by_role("dialog")).to_be_visible()
     expect(memory_page.get_by_role("heading",name="Hall light · Hall")).to_be_visible()
+    memory_page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    fixture = {
+        "installed_version": "1.1.1", "channel": "LAB", "publisher_configured": True,
+        "manual_upload_allowed": False, "status": "idle", "phase": "current",
+        "last_check": "2026-11-28T12:34:00Z",
+        "history": [{"release": "stevora-os-lab-v1.1.1", "result": "booted", "at": "2026-11-28T12:00:00Z"}],
+    }
+    downloading = dict(fixture, phase="downloading", downloaded_bytes=45, total_bytes=100, candidate="stevora-os-lab-v1.1.2")
+    with memory_page.expect_request(lambda req: req.url.endswith("?action=check") and req.method == "POST"):
+        memory_page.route("**/stevora-update*", lambda route: route.fulfill(
+            status=202 if route.request.method == "POST" else 200,
+            json=None if route.request.method == "POST" else downloading))
+        memory_page.evaluate("info => updateTest.open(info)", fixture)
+        expect(memory_page.get_by_text("Installed version", exact=True)).to_be_visible()
+        expect(memory_page.get_by_text("LAB", exact=True)).to_be_visible()
+        expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
+        memory_page.get_by_role("button", name="Check now").click()
+    expect(memory_page.get_by_role("progressbar")).to_have_attribute("value", "45")
+    expect(memory_page.get_by_text("45%", exact=True)).to_be_visible()
+    expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
+    expect(memory_page.get_by_role("button", name="Check now")).to_be_disabled()
     browser.close()
