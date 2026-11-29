@@ -23,7 +23,7 @@
       managed:"Управлява се от Home Assistant Core / Supervisor",start:"Старт",stop:"Стоп",
       restart:"Рестарт",update:"Обнови",install:"Инсталирай",remove:"Премахни",
       details:"Детайли",logs:"Логове",save:"Запази",confirm:"Потвърждение",
-      backupCreate:"Създай пълен архив",backupRestore:"Възстанови",backupCaution:"Възстановяването и OS обновленията са заключени до проверка на подписите и възстановяване.",
+      backupCreate:"Създай пълен архив",backupRestore:"Възстанови",backupCaution:"Управлявай възстановяването от настройките за архиви на Home Assistant.",
       updateCaution:"Инсталирай подписани пакети за STEVORA от „Обновявания“.",
       systemReadOnly:"Системните данни са реални. Промените в мрежа, диск, OS и потребителски роли са заключени в тази версия.",
       noAudio:"Гласовото управление е достъпно само при реално конфигуриран pipeline. Тук Assist предлага текстов чат.",
@@ -50,7 +50,7 @@
       managed:"Managed by Home Assistant Core / Supervisor",start:"Start",stop:"Stop",
       restart:"Restart",update:"Update",install:"Install",remove:"Remove",
       details:"Details",logs:"Logs",save:"Save",confirm:"Confirm",
-      backupCreate:"Create full backup",backupRestore:"Restore",backupCaution:"Restore and OS updates are locked until signed update and recovery validation.",
+      backupCreate:"Create full backup",backupRestore:"Restore",backupCaution:"Manage recovery in Home Assistant backup settings.",
       updateCaution:"Install signed STEVORA packages in Update Center.",
       systemReadOnly:"These are real system values. Network, disk, OS and role changes remain locked in this preview.",
       noAudio:"Voice functions require a configured backend voice pipeline. This Assist panel supports text chat.",
@@ -72,7 +72,7 @@
     store:[],appErrors:{},backups:[],system:{},userList:[],messages:[],installations:{},
     room:"",filter:"",busy:false,error:"",lastError:"",selectedApp:"",stevoraManifest:null,
     temperatureUnit:null,deviceCommands:new Set(),adaptiveCatalog:null,adaptiveStates:new Map(),adaptiveSubscription:null,
-    memoryHealth:null,memoryData:null,
+    memoryHealth:null,memoryData:null,adminAutomations:[],updateError:"",backupError:"",
   };
   const backlight = e => /back[ _-]?light|подсвет/i.test([e.entity_id,e.name,e.attributes?.friendly_name,e.original_name].join(" "));
   const isAllowed = e => !!e && !backlight(e) &&
@@ -104,8 +104,8 @@
     state.ws=null;
     for(const pending of state.pending.values())pending.reject(new Error("Session ended"));
     state.pending.clear();
-    state.people=[];mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
-    state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
+    state.people=[];state.presenceError=false;mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
+    state.adminAutomations=[];state.updateInfo=null;state.updateError="";state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
@@ -231,7 +231,13 @@
       if(msg.type==="event" && state.voice?.id===msg.id){state.voice.event(msg.event);return;}
       if(msg.type==="event" && msg.event?.event_type==="state_changed"){
         const e=msg.event.data?.new_state;
-        updateAdaptiveReading(msg.event.data?.entity_id,e);
+        const entityId=msg.event.data?.entity_id;
+        updateAdaptiveReading(entityId,e);
+        if(state.admin&&entityId?.startsWith("automation.")){
+          state.adminAutomations=state.adminAutomations.filter(item=>item.entity_id!==entityId);
+          if(e)state.adminAutomations.push(e);
+          if(state.view==="automations")renderContent();
+        }
         if(state.view==="people" && /^(person|device_tracker)\./.test(msg.event.data?.entity_id||""))refreshPeople();
         if(!e && msg.event.data?.entity_id){
           state.entities=state.entities.filter(item=>item.entity_id!==msg.event.data.entity_id);
@@ -379,6 +385,7 @@
       const user=await tryCall({type:"auth/current_user"},null);
       if(socket!==state.ws||request!==syncSerial)return;
       state.admin=user?.is_admin===true;state.currentUser=user;
+      state.adminAutomations=state.admin&&Array.isArray(entities)?entities.filter(e=>e.entity_id.startsWith("automation.")):[];
       const memoryHealth=state.admin ? await tryCall({type:"stevora_memory/health"},null) : null;
       if(socket!==state.ws||request!==syncSerial)return;
       state.memoryHealth=memoryHealth?.bridge==="ready"&&memoryHealth.api_version===1?memoryHealth:null;
@@ -414,13 +421,17 @@
         if(state.view==="apps")renderContent();
       }));
     }
-    if(view==="updates")state.updateInfo=await updateRequest().then(r=>r.json()).catch(()=>null);
+    if(view==="updates")await readUpdateStatus();
     if(view==="system" || view==="updates"){
       const names=["/supervisor/info","/os/info","/host/info","/core/info","/network/info","/jobs/info"];
       const results=await Promise.all(names.map(n=>supervisor(n).catch(e=>({error:formatError(e)}))));
       state.system=Object.fromEntries(names.map((n,i)=>[n,results[i]]));
     }
-    if(view==="backups"){const a=await supervisor("/backups").catch(()=>({}));state.backups=a.backups||[]}
+    if(view==="backups"){
+      state.backupError="";
+      try{state.backups=(await supervisor("/backups")).backups||[];}
+      catch(error){state.backupError=formatError(error);}
+    }
     if(view==="users")state.userList=await tryCall({type:"config/auth/list"},[]);
   }
   function nativeRooms(){
@@ -450,7 +461,7 @@
     const read=filename=>tryCall({type:"stevora_memory/read",filename},null);
     const [knowledge,sync,queue]=await Promise.all([
       read("knowledge_base.md"),read("memory_status.json"),
-      memoryQueue().catch(()=>null),
+      state.memoryData?null:memoryQueue().catch(()=>null),
     ]);
     if(socket!==state.ws||health!==state.memoryHealth||!state.admin||!state.connected)return;
     if(state.memoryData){
@@ -618,6 +629,8 @@
     navigation.querySelectorAll("[data-view]").forEach(btn=>{
       const view=btn.getAttribute("data-view");
       btn.classList.toggle("selected",view===state.view);
+      if(view===state.view)btn.setAttribute("aria-current","page");else btn.removeAttribute("aria-current");
+      btn.setAttribute("aria-label",map[view]||view);
       if(view==="lighting"||view==="climate")btn.hidden=state.adaptiveCatalog
         ? !categories.has(view)
         : !state.stevoraManifest?.domain_mappings?.[view]?.length;
@@ -625,13 +638,14 @@
     });
     q("#current-title").textContent="STEVORA · "+map[state.view];
     q("#lang-toggle").textContent=locale.toUpperCase();
+    q("#refresh")?.setAttribute("aria-label",t("reload"));
   }
   function stat(title,value){return '<article class="metric"><small>'+esc(title)+'</small><strong>'+esc(value)+'</strong></article>'}
   function hdr(title,subtitle=""){return '<div class="section-head"><h1>'+esc(title)+'</h1><small>'+esc(subtitle)+'</small></div>'}
   function empty(message=t("noData")){return '<p class="empty">'+esc(message)+'</p>'}
   function toolbar(type, rooms=state.stevoraManifest?.rooms||state.areas){
     const options=[["",t("roomAll")],...rooms.map(room=>[roomId(room),localizedRoom(room)])];
-    return '<div class="filters"><select data-room>'+options.map(([id,name])=>'<option value="'+esc(id)+'" '+(state.room===id?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select><input data-search type="search" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div>'
+    return '<div class="filters"><select data-room aria-label="'+esc(tr("Помещение","Room"))+'">'+options.map(([id,name])=>'<option value="'+esc(id)+'" '+(state.room===id?"selected":"")+'>'+esc(name)+'</option>').join("")+'</select><input data-search type="search" aria-label="'+esc(tr("Търсене","Search"))+'" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div>'
   }
   function matches(name){return !state.filter || String(name).toLocaleLowerCase().includes(state.filter.toLocaleLowerCase())}
   function info(e){
@@ -647,18 +661,38 @@
     if(domain==="automation" && controllable(e))buttons+=action("trigger",t("trigger"));
     if(domain==="automation" && state.admin)
       buttons+='<button data-automation-edit="'+esc(id)+'">'+esc(tr("Редактирай","Edit"))+'</button>';
-    const stateLabel=consumerState(e.state,tr);
+    const stateLabel=domain==="automation"&&["on","off"].includes(e.state)
+      ? (e.state==="on"?tr("Активна","Enabled"):tr("Изключена","Disabled")):consumerState(e.state,tr);
+    const lastTriggered=domain==="automation"&&e.attributes?.last_triggered
+      ? '<small>'+esc(tr("Последно изпълнение: ","Last triggered: ")+updateDate(e.attributes.last_triggered))+'</small>':"";
     const current=domain==="climate"&&e.attributes?.current_temperature!=null?e.attributes.current_temperature+"° · ":"";
-    return '<article class="device-card" data-detail="'+esc(id)+'"><div class="entity-head"><span class="tile-icon">'+(profileGlyph(deviceProfile(id)?.icon)||(deviceProfile(id)?.display_category && StevoraAdaptive.icon(deviceProfile(id).display_category))||{light:"☼",climate:"◈",fan:"✺",switch:"◉",scene:"✦",automation:"◇"}[domain]||"▣")+'</span><div><button class="device-open" data-open-detail="'+esc(id)+'">'+esc(name)+'</button></div></div><div class="state-value">'+esc(current+stateLabel)+'</div><div class="actions">'+buttons+'</div></article>';
+    const detailsAllowed=domain!=="automation"||Boolean(deviceProfile(id));
+    const label=detailsAllowed?'<button class="device-open" data-open-detail="'+esc(id)+'">'+esc(name)+'</button>':
+      '<strong>'+esc(name)+'</strong>';
+    return '<article class="device-card"'+(detailsAllowed?' data-detail="'+esc(id)+'"':"")+'><div class="entity-head"><span class="tile-icon">'+(profileGlyph(deviceProfile(id)?.icon)||(deviceProfile(id)?.display_category && StevoraAdaptive.icon(deviceProfile(id).display_category))||{light:"☼",climate:"◈",fan:"✺",switch:"◉",scene:"✦",automation:"◇"}[domain]||"▣")+'</span><div>'+label+'</div></div><div class="state-value">'+esc(current+stateLabel)+'</div>'+lastTriggered+'<div class="actions">'+buttons+'</div></article>';
+  }
+  function roomDeviceCounts(area){
+    const rows=state.adaptiveCatalog?.capabilities||state.entities.filter(isAllowed);
+    const ids=new Set();
+    let measurements=0;
+    for(const row of rows){
+      if(isTechnicalCapability(row)||(area&&(row.area_id||entityArea(row))!==area))continue;
+      const registry=state.registry.find(entry=>entry.entity_id===row.entity_id);
+      const device=row.device_id||registry?.device_id;
+      const domain=row.entity_id.split(".")[0];
+      if(["automation","scene","person","zone"].includes(domain))continue;
+      if(["sensor","binary_sensor"].includes(domain)){measurements++;continue;}
+      ids.add(device||row.entity_id);
+    }
+    return {devices:ids.size,measurements};
   }
   function roomTiles(rooms){
-    const devices=state.adaptiveCatalog?.capabilities||state.entities;
     return rooms.map(room=>{
-      const id=roomId(room);
-      const count=devices.filter(device=>state.adaptiveCatalog?device.area_id===id:
-        isAllowed(device)&&entityArea(device)===id).length;
+      const id=roomId(room),counts=roomDeviceCounts(id);
+      const label=counts.devices+" "+(counts.devices===1?tr("устройство","device"):tr("устройства","devices"));
+      const sensors=counts.measurements? " · "+counts.measurements+" "+tr("показания","readings"):"";
       return '<button class="room-tile" data-select-room="'+esc(id)+'"><strong>'+
-        esc(localizedRoom(room))+'</strong><small>'+count+' '+esc(t("devices"))+'</small></button>';
+        esc(localizedRoom(room))+'</strong><small>'+esc(label+sensors)+'</small></button>';
     }).join("")||empty();
   }
   function home(){
@@ -666,20 +700,25 @@
     const climates=state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e));
     const rooms=nativeRooms();
     return hdr("STEVORA "+t("home"))+
-    '<div class="metrics">'+stat(t("total"),state.entities.length)+stat(t("online"),available)+stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
+    '<div class="metrics">'+stat(tr("Записи","Entities"),state.entities.length)+stat(tr("Достъпни записи","Available entities"),available)+
+      stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
     '<section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
     '<section class="panel"><h2>'+esc(t("climate"))+'</h2><div class="cards">'+(climates.slice(0,4).map(card).join("")||empty())+'</div></section>';
   }
   function entityScreen(view){
     const domain={lighting:"light",climate:"climate",scenes:"scene",automations:"automation"}[view]||"all";
-    const name=t(view)||t("devices");
     const mapped=state.stevoraManifest?.domain_mappings?.[view];
-    const list=visibleEntities(mapped?"all":domain).filter(e=>
-      (!mapped || mapped.includes(e.entity_id)) && matches(info(e)+" "+e.entity_id));
-    return hdr(name,list.length+" "+t("devices"))+
+    const scoped=visibleEntities(mapped?"all":domain).filter(e=>!mapped||mapped.includes(e.entity_id));
+    const rows=view==="automations"&&state.admin
+      ? state.adminAutomations.filter(e=>!state.room||entityArea(e)===state.room):scoped;
+    const list=rows.filter(e=>matches(info(e)+" "+e.entity_id)).sort((a,b)=>info(a).localeCompare(info(b),locale));
+    const unit=view==="automations"?tr("автоматизации","automations"):view==="scenes"?tr("сцени","scenes"):t("devices");
+    const noResults=state.filter||state.room?tr("Няма резултати за тези филтри.","No results for these filters."):
+      tr("Няма достъпни записи в този раздел.","No readable entries in this section.");
+    return hdr(t(view),list.length+" "+unit)+
       (view==="automations"&&state.admin?
         '<div class="actions"><button data-automation-new="1">'+esc(tr("Нова автоматизация","New automation"))+'</button></div>':"")+
-      toolbar()+roomSections(list,entityArea,items=>'<div class="cards">'+items.map(card).join("")+'</div>');
+      toolbar()+(list.length?roomSections(list,entityArea,items=>'<div class="cards">'+items.map(card).join("")+'</div>'):empty(noResults));
   }
   function roomsView(){
     const rooms=nativeRooms();
@@ -688,7 +727,7 @@
   function integrationView(){
     if(!state.admin)return hdr(t("integrations"))+empty(t("notAdmin"));
     const entries=Array.isArray(state.configEntries)?state.configEntries:[];
-    return hdr(t("integrations"),t("integrationsNote"))+'<div class="metrics">'+stat(t("installed"),entries.length)+'</div><div class="filters"><input data-search type="search" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+
+    return hdr(t("integrations"),t("integrationsNote"))+'<div class="metrics">'+stat(t("installed"),entries.length)+'</div><div class="filters"><input data-search type="search" aria-label="'+esc(tr("Търсене","Search"))+'" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+
     (entries.filter(e=>matches(e.title+" "+e.domain)).map(e=>'<article class="device-card"><strong>'+esc(e.title||e.domain)+'</strong><small>'+esc(e.domain||"")+'</small><p>'+esc(e.state||"")+'</p><div class="actions"><button data-entry="'+esc(e.entry_id)+'" data-entry-action="details">'+esc(t("details"))+'</button>'+(e.supports_options?'<button data-options="'+esc(e.entry_id)+'">'+esc(tr("Настройки","Configure"))+'</button>':'')+'</div></article>').join("")||empty())+'</div>'+
     '<section class="panel"><h2>'+esc(t("install"))+' '+esc(t("integrations"))+'</h2><form data-form="add-integration"><input name="domain" list="integration-domains" required pattern="[a-z0-9_]+" maxlength="64" placeholder="Tuya, MQTT…"><datalist id="integration-domains">'+(state.handlers||[]).map(id=>'<option value="'+esc(id)+'"></option>').join("")+'</datalist><button type="submit">'+esc(t("install"))+'</button></form><div id="flow-output"></div></section>';
   }
@@ -714,11 +753,12 @@
       return '<article class="device-card"><strong>'+esc(a.name||id)+'</strong><small>'+esc(id)+'</small><p>'+esc(a.description||"")+'</p><small>'+esc((a.state||"not installed")+" · "+(a.version||""))+'</small><div class="actions">'+buttons+'</div></article>';
     };
     const appError=key=>state.appErrors[key]?'<p role="status">'+esc(key==="apps"?
-      tr("Supervisor не върна инсталираните приложения. Отвори Apps отново за нов опит.","Supervisor could not load installed apps. Reopen Apps to retry."):
-      tr("Каталогът на приложенията е временно недостъпен. Отвори Apps отново за нов опит.","The app catalog is temporarily unavailable. Reopen Apps to retry."))+'</p>':"";
+      tr("Supervisor не върна инсталираните приложения.","Supervisor could not load installed apps."):
+      tr("Каталогът на приложенията е временно недостъпен.","The app catalog is temporarily unavailable."))+'</p>':"";
     return hdr(t("apps"),t("managed"))+appError("apps")+appError("store")+
+      (state.appErrors.apps||state.appErrors.store?'<button data-apps-retry>'+esc(t("tryAgain"))+'</button>':"")+
       (state.appErrors.apps?"":stat(t("installed"),installed.length))+
-      '<section class="panel"><h2>'+esc(t("installed"))+'</h2><div class="filters"><input data-search type="search" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+(installed.map(a=>appCard(a)).join("")||(state.appErrors.apps?"":empty()))+'</div></section>'+
+      '<section class="panel"><h2>'+esc(t("installed"))+'</h2><div class="filters"><input data-search type="search" aria-label="'+esc(tr("Търсене","Search"))+'" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+(installed.map(a=>appCard(a)).join("")||(state.appErrors.apps?"":empty()))+'</div></section>'+
       '<section class="panel"><h2>'+esc(t("available"))+'</h2><div class="cards">'+(catalog.filter(a=>!installedIds.has(a.slug)).map(a=>appCard(a,true)).join("")||(state.appErrors.store?"":empty()))+'</div></section>';
   }
   async function updateRequest(file,release,check=false){
@@ -758,6 +798,15 @@
     const date=new Date(value);
     return Number.isNaN(date.getTime())?t("unknown"):date.toLocaleString(locale);
   }
+  async function readUpdateStatus(){
+    const socket=state.ws;
+    try{
+      const data=await updateRequest().then(response=>response.json());
+      if(socket===state.ws){state.updateInfo=data;state.updateError="";}
+    } catch(error){
+      if(socket===state.ws)state.updateError=formatError(error);
+    }
+  }
   function osStatus(info){
     const busy=["checking","downloading","verifying"].includes(info?.phase);
     const install=info?.status && info.status!=="idle";
@@ -768,8 +817,11 @@
     return '<div class="update-summary"><dl>'+
       '<div><dt>'+esc(tr("Инсталирана версия","Installed version"))+'</dt><dd><strong>'+esc(info?.installed_version||t("unknown"))+'</strong></dd></div>'+
       '<div><dt>'+esc(tr("Канал","Channel"))+'</dt><dd>'+esc(info?.channel||t("unknown"))+'</dd></div>'+
+      (info?.target?'<div><dt>'+esc(tr("Платформа","Target"))+'</dt><dd>'+esc(info.target)+'</dd></div>':"")+
       '<div><dt>'+esc(tr("Последна успешна проверка","Last successful check"))+'</dt><dd>'+esc(updateDate(info?.last_check))+'</dd></div>'+
-      '</dl><button type="button" data-update-check '+(!info?.channel||busy?'disabled':'')+'>'+esc(tr("Провери сега","Check now"))+'</button></div>'+
+      '</dl><button type="button" data-update-check '+(!info?.channel||busy||state.updateError?'disabled':'')+'>'+esc(tr("Провери сега","Check now"))+'</button></div>'+
+      (state.updateError?'<p role="status">'+esc((info?tr("Последни известни данни. ","Showing last known data. "):"")+
+        state.updateError)+'</p><button data-update-retry>'+esc(tr("Повтори зареждането","Retry loading"))+'</button>':"")+
       '<p role="status">'+esc(status+(info?.candidate?" · "+updateVersion(info.candidate):""))+'</p>'+
       (percentage!==null?'<div class="update-progress"><progress max="100" value="'+percentage+'" aria-label="'+esc(tr("Изтегляне","Download"))+'"></progress><span>'+percentage+'%</span></div>':'')+
       (diagnostic?'<p class="update-diagnostic">'+esc(updateLabel(diagnostic))+'</p>':'')+
@@ -778,7 +830,7 @@
         '<p>'+esc(tr("Все още няма записани зареждания.","No recorded boots yet."))+'</p>');
   }
   function osInstallActions(info){
-    const installing=["installing","reboot_required"].includes(info?.status);
+    const installing=Boolean(state.updateError)||["installing","reboot_required"].includes(info?.status);
     return (info?.downloaded_release?'<form data-form="os-release"><button '+(installing?'disabled':'')+'>'+esc(tr("Инсталирай ","Install ")+updateVersion(info.downloaded_release))+'</button></form>':'')+
       (info?.manual_upload_allowed!==false?'<form class="update-upload" data-form="os-update"><input type="file" name="bundle" accept=".raucb" required><button '+(!info?.publisher_configured||installing?'disabled':'')+'>'+esc(tr("Инсталирай подписан пакет","Install signed bundle"))+'</button></form>':'');
   }
@@ -789,22 +841,20 @@
   async function refreshUpdateCenter(){
     if(refreshingUpdate||state.view!=="updates"||!state.admin||!state.connected)return;
     refreshingUpdate=true;
-    const token=state.token;
+    const token=state.token,old=state.updateInfo,oldError=state.updateError;
     try{
-      const info=await updateRequest().then(response=>response.json());
+      await readUpdateStatus();
       if(state.token!==token||state.view!=="updates")return;
-      const old=state.updateInfo;
-      state.updateInfo=info;
-      const status=q("[data-os-status]"), actions=q("[data-os-actions]");
-      if(status&&JSON.stringify(old)!==JSON.stringify(info))status.innerHTML=osStatus(info);
-      if(actions&&!installingUpdate&&!actions.querySelector("input")?.files.length&&osInstallActions(old)!==osInstallActions(info)){
-        actions.innerHTML=osInstallActions(info);
-      }
-    }catch(e){
-      if(state.token===token&&state.view==="updates"&&state.updateInfo){
-        state.updateInfo=null;
-        const status=q("[data-os-status]");
-        if(status)status.innerHTML=osStatus(null);
+      const status=q("[data-os-status]"),actions=q("[data-os-actions]");
+      const changed=oldError!==state.updateError||JSON.stringify(old)!==JSON.stringify(state.updateInfo);
+      if(status&&changed)status.innerHTML=osStatus(state.updateInfo);
+      if(actions&&changed&&!installingUpdate&&!actions.querySelector("input")?.files.length){
+        actions.innerHTML=osInstallActions(state.updateInfo);
+      }else if(actions&&state.updateError){
+        for(const button of actions.querySelectorAll("button"))button.disabled=true;
+      }else if(actions&&oldError&&!state.updateError){
+        for(const button of actions.querySelectorAll("button"))button.disabled=
+          !state.updateInfo?.publisher_configured||["installing","reboot_required"].includes(state.updateInfo?.status);
       }
     }finally{refreshingUpdate=false;}
   }
@@ -812,7 +862,8 @@
   function systemView(){
     if(!state.admin)return hdr(t("system"))+empty(t("notAdmin"));
     const cards=Object.entries(state.system).map(([k,data])=>
-      '<article class="system-card"><h2>'+esc(k.replace("/","").replace("/"," · "))+'</h2><dl>'+
+      '<article class="system-card"><h2>'+esc(k.replace("/","").replace("/"," · "))+'</h2>'+
+      (data?.error?'<p role="status">'+esc(data.error)+'</p>':"")+'<dl>'+
       Object.entries(data||{}).filter(([key,val])=>["version","version_latest","update_available","state","healthy","supported","operating_system","hostname","arch","disk_total","disk_used","memory_total","memory_usage","boot","channel","supervisor","status"].includes(key)).map(([key,val])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(typeof val==="object"?JSON.stringify(val):val)+'</dd></div>').join("")+'</dl></article>').join("");
     return hdr(t("system"))+'<section class="panel"><h2>'+esc(tr("Настройки на дома","Home settings"))+'</h2>'+nativeDeviceManagement()+'</section><section class="panel"><div class="actions">'+
        managementButton("general","Дом и регион","Home & region")+managementButton("network","Мрежа","Network")+
@@ -826,9 +877,10 @@
     if(!state.admin)return hdr(t("backups"))+empty(t("notAdmin"));
     const records=Array.isArray(state.backups)?state.backups:[];
     return hdr(t("backups"),t("managed"))+
-    '<div class="alert">'+esc(t("backupCaution"))+'</div>'+
+    '<div class="alert">'+esc(t("backupCaution"))+' '+coreSettings("/config/backup","Настройки за архиви","Backup settings")+'</div>'+
+    (state.backupError?'<p role="alert">'+esc(state.backupError)+'</p><button data-backup-retry>'+esc(t("tryAgain"))+'</button>':"")+
     '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button data-safe-action="backup-full">'+esc(t("backupCreate"))+'</button></div>'+
-    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(a.date||"")+'</small><p>'+esc(a.type||"")+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
+    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(a.type||"")+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
   }
   function coreSettings(path,bg,en){
     return '<button data-core-settings="'+esc(path)+'">'+esc(tr(bg,en))+'</button>';
@@ -840,8 +892,14 @@
     const profile=hdr(t("users"),state.currentUser?.name||"")+'<section class="panel"><div class="actions">'+actions+'</div></section>';
     if(!state.admin)return profile;
     const u=Array.isArray(state.userList)?state.userList:state.userList?.users||[];
+    const people=u.filter(user=>!user.system_generated), internal=u.filter(user=>user.system_generated);
+    const renderUser=x=>'<article class="device-card"><strong>'+esc(x.name||"")+'</strong><p>'+
+      esc(x.is_owner?tr("Собственик","Owner"):x.group_ids?.includes("system-admin")?tr("Администратор","Administrator"):
+        x.group_ids?.includes("system-read-only")?tr("Само четене","Read only"):tr("Потребител","User"))+'</p></article>';
     return profile+managementButton("accounts","Управление на акаунти","Manage accounts")+
-    '<div class="cards">'+(u.map(x=>'<article class="device-card"><strong>'+esc(x.name||"")+'</strong><small>'+esc(x.id||"")+'</small><p>'+esc(x.is_owner||x.group_ids?.includes("system-admin")?"Administrator":"User")+'</p></article>').join("")||empty())+'</div>';
+    '<div class="cards">'+(people.map(renderUser).join("")||empty())+'</div>'+
+    (internal.length?'<details class="panel"><summary>'+esc(tr("Системни акаунти","System accounts"))+
+      '</summary><div class="cards">'+internal.map(renderUser).join("")+'</div></details>':"");
   }
   function assistView(){
     const top=hdr("STEVORA Assist")+(state.admin?'<div class="actions">'+managementButton("assist","Настройки на асистентите","Assist Manager")+coreSettings("/config/voice-assistants/assistants","Гласови асистенти","Voice pipelines")+'</div>':"");
@@ -856,10 +914,12 @@
     clearTimeout(presenceTimer);
     presenceTimer=setTimeout(async()=>{
       const people=await tryCall({type:"stevora/os/v1/people"},null);
-      if(socket===state.ws && serial===presenceSerial && state.view==="people" && Array.isArray(people)){
-        const changed=JSON.stringify(state.people||[])!==JSON.stringify(people);
-        if(changed){state.people=people;renderContent();}
-      }
+      if(socket!==state.ws||serial!==presenceSerial||state.view!=="people")return;
+      const failed=!Array.isArray(people);
+      const changed=Boolean(state.presenceError)!==failed||(!failed&&JSON.stringify(state.people||[])!==JSON.stringify(people));
+      state.presenceError=failed;
+      if(!failed)state.people=people;
+      if(changed)renderContent();
     },150);
   }
   let mapVisible=false, presenceZoomDelta=0, presencePanX=0, presencePanY=0;
@@ -868,6 +928,8 @@
     const points=people.filter(p=>Number.isFinite(p.attributes?.latitude)&&Math.abs(p.attributes.latitude)<=85.05&&Number.isFinite(p.attributes?.longitude)&&Math.abs(p.attributes.longitude)<=180);
     const name=p=>p.attributes?.friendly_name||p.entity_id.slice(7).replaceAll("_"," ");
     let html=hdr(tr("Хора и присъствие","People & Presence"),tr("Споделени позиции и актуални статуси","Shared locations and current statuses"));
+    if(state.presenceError)return html+'<p role="status">'+esc(tr("Присъствието не може да се зареди.","Presence could not be loaded."))+
+      '</p><button data-presence-retry>'+esc(t("tryAgain"))+'</button>';
     if(points.length && !mapVisible)html+='<div class="presence-intro"><p>'+esc(tr("Картата зарежда външни OpenStreetMap плочки само след твое действие.","Map tiles are requested from OpenStreetMap only after you choose to view the map."))+'</p><button class="primary" id="show-presence-map">'+esc(tr("Покажи карта","Show map"))+'</button></div>';
     if(points.length && mapVisible){
       const xs=points.map(p=>(p.attributes.longitude+180)/360),ys=points.map(p=>(1-Math.asinh(Math.tan(p.attributes.latitude*Math.PI/180))/Math.PI)/2);
@@ -933,13 +995,23 @@
       esc(id==="__stevora_unassigned__"?tr("Без стая","Unassigned"):areaName(id))+
       '</h2>'+render(grouped.get(id))+'</section>').join("");
   }
+  function isTechnicalCapability(row){
+    return row.diagnostic||row.configuration||["diagnostic","config"].includes(
+      state.registry.find(entry=>entry.entity_id===row.entity_id)?.entity_category);
+  }
   function renderAdaptive(){
     const catalog=state.adaptiveCatalog;
     const category=state.view.startsWith("system:")?state.view.slice(7):state.view==="devices"?null:state.view;
     const title=StevoraAdaptive.categories(catalog).get(category)?.[locale]||t("devices");
     const items=StevoraAdaptive.rows(catalog,category,state.room,state.filter,locale);
-    return hdr(title)+toolbar("devices",catalog.rooms)+roomSections(items,item=>item.area_id,
-      group=>StevoraAdaptive.render(group,state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph));
+    const regular=items.filter(item=>!isTechnicalCapability(item));
+    const technical=items.filter(isTechnicalCapability);
+    const render=group=>StevoraAdaptive.render(group,state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph);
+    const details=technical.length?'<details class="panel" data-adaptive-diagnostics><summary>'+
+      esc(tr("Диагностика и конфигурация","Diagnostics and configuration"))+' ('+technical.length+')</summary>'+
+      roomSections(technical,item=>item.area_id,render)+'</details>':"";
+    return hdr(title)+toolbar("devices",catalog.rooms)+
+      (regular.length?roomSections(regular,item=>item.area_id,render):technical.length?"":empty())+details;
   }
   function updateAdaptiveReading(id,snapshot){
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
@@ -969,7 +1041,8 @@
       case "updates":result=state.admin ? hdr(locale==="bg"?"Обновявания":"Update Center",tr("Версии на системата","System versions"))+osUpload()+
         '<div class="cards">'+["/os/info","/core/info","/supervisor/info"].map(path=>{
           const item=state.system[path]||{};
-          return stat(path.split("/")[1],(item.version||t("unknown"))+" → "+(item.version_latest||t("unknown")));
+          const labels={"/os/info":tr("Базова OS","Underlying OS"),"/core/info":"Home Assistant Core","/supervisor/info":"Supervisor"};
+          return stat(labels[path],item.version||t("unknown"));
         }).join("")+'</div>' : empty(t("notAdmin"));break;
       case "system":result=systemView();break;
       case "backups":result=backupView();break;
@@ -980,9 +1053,11 @@
     }
     const expanded=new Set([...q("#screen").querySelectorAll("details[data-capability-card][open]")]
       .map(node=>node.dataset.capabilityCard));
+    const diagnosticsOpen=q("[data-adaptive-diagnostics]")?.open;
     const openProposals=new Set([...q("#screen").querySelectorAll("details[data-memory-proposal][open]")]
       .map(node=>node.dataset.memoryProposal));
     q("#screen").innerHTML=result;
+    if(diagnosticsOpen&&q("[data-adaptive-diagnostics]"))q("[data-adaptive-diagnostics]").open=true;
     for(const node of q("#screen").querySelectorAll("details[data-memory-proposal]")){
       node.open=openProposals.has(node.dataset.memoryProposal);
     }
@@ -1144,9 +1219,10 @@
   }
   const tr=(bg,en)=>locale==="bg"?bg:en;
   const management=createStevoraManagement({call,supervisor,rest:coreREST,tr,refresh:loadData,currentLanguage:()=>locale,
+    report:notice, showResult:showTextModal,
     setLanguage:value=>{locale=value;sessionStorage.setItem("stevora.lang",value);}});
   function openCoreSettings(path,label){
-    if(!["/config/dashboard","/config/voice-assistants/assistants","/profile/security"].includes(path))return;
+    if(!["/config/dashboard","/config/backup","/config/voice-assistants/assistants","/profile/security"].includes(path))return;
     const d=document.createElement("dialog");d.className="settings-frame details-dialog";
     const header=document.createElement("header"),name=document.createElement("strong");
     name.textContent="STEVORA · "+label;
@@ -1206,6 +1282,12 @@
       action=pick(tr("Действие","Action"),[["turn_on",t("turnOn")],["turn_off",t("turnOff")]]);
       if(simple){source.value=when.entity_id;to.value=when.to;target.value=then.target.entity_id;action.value=command.split(".")[1];}
     }
+    const scope=document.createElement("p");
+    scope.textContent=source?tr("Редакторът поддържа едно включване или изключване като тригер и едно действие.",
+      "This editor supports one on/off state trigger and one action."):
+      tr("Тази автоматизация има разширена конфигурация. Тук можеш да промениш името.",
+        "This automation has an advanced configuration. You can change its name here.");
+    form.prepend(scope);
     const save=document.createElement("button");save.textContent=t("save");form.append(save);
     const err=document.createElement("p");err.setAttribute("role","alert");form.append(err);
     form.onsubmit=async event=>{
@@ -1315,6 +1397,10 @@
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.coreSettings){openCoreSettings(btn.dataset.coreSettings,btn.textContent);return;}
     if(btn.hasAttribute("data-voice")){try{await toggleVoice();}catch(e){notice(formatError(e),true);}return;}
+    if(btn.hasAttribute("data-update-retry")){await refreshUpdateCenter();return;}
+    if(btn.hasAttribute("data-presence-retry")){refreshPeople();return;}
+    if(btn.hasAttribute("data-apps-retry")){btn.disabled=true;try{await loadAdmin("apps");}finally{btn.disabled=false;}return;}
+    if(btn.hasAttribute("data-backup-retry")){await loadAdmin("backups");renderContent();return;}
     if(btn.hasAttribute("data-update-check")){
       btn.disabled=true;
       try{await updateRequest(null,null,true);await refreshUpdateCenter();}
@@ -1399,7 +1485,7 @@
     try{
       if(["os-update","os-release"].includes(form.dataset.form)){
         const release=form.dataset.form==="os-release" && state.updateInfo?.downloaded_release;
-        const file=form.elements.bundle?.files[0];if(installingUpdate||!state.admin||(!file&&!release)||!confirm(tr("Инсталиране в неактивния системен дял?","Install to the inactive OS slot?")))return;
+        const file=form.elements.bundle?.files[0];if(installingUpdate||state.updateError||!state.admin||(!file&&!release)||!confirm(tr("Инсталиране в неактивния системен дял?","Install to the inactive OS slot?")))return;
         const submit=form.querySelector("button");submit.disabled=true;installingUpdate=true;
         try{await updateRequest(file,release);await loadAdmin("updates");renderContent();notice(tr("Пакетът е инсталиран. Рестартирай за активиране.","Package installed. Restart to activate."));}finally{submit.disabled=false;installingUpdate=false;}
       }

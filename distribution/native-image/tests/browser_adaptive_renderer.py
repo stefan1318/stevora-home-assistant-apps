@@ -81,7 +81,8 @@ with sync_playwright() as pw:
                 files:["knowledge_base.md","memory_status.json"]},
               "stevora_memory/read": {content:filename === "knowledge_base.md" ? "<img src=x> Notes" : "Sync OK"},
               "stevora_memory/proposals": {proposals:[{title:"Test proposal",status:"pending_review"}]},
-              "get_states": [],
+              "get_states": [{entity_id:"automation.schedule",state:"on",attributes:{
+                friendly_name:"Scheduled automation",last_triggered:"2026-11-29T12:00:00Z"}}],
             };
             request.resolve(replies[type] || {});
           }};
@@ -89,6 +90,7 @@ with sync_playwright() as pw:
           nav();
         },
         async view() { await loadAdmin("memory"); document.querySelector("#screen").innerHTML = memoryView(); },
+        automations() { document.querySelector("#screen").innerHTML=entityScreen("automations"); },
       };
     """))
     memory = memory_page.locator('[data-view="memory"]')
@@ -96,9 +98,16 @@ with sync_playwright() as pw:
     expect(memory).to_have_count(0)
     memory_page.evaluate("memoryTest.load(false, true)")
     expect(memory).to_have_count(0)
+    memory_page.evaluate("memoryTest.automations()")
+    expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_have_count(0)
     memory_page.evaluate("memoryTest.load(true, true)")
     expect(memory).to_have_text("▤ Memory")
+    memory_page.evaluate("memoryTest.automations()")
+    expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_be_visible()
+    expect(memory_page.get_by_role("button",name="Edit",exact=True)).to_be_visible()
+    expect(memory_page.get_by_role("button",name="Trigger",exact=True)).to_have_count(0)
     memory_page.evaluate("memoryTest.view()")
+    memory_page.get_by_text("Sync status", exact=True).click()
     expect(memory_page.get_by_text("Sync OK")).to_be_visible()
     expect(memory_page.get_by_text("Test proposal")).to_be_visible()
     expect(memory_page.locator("#screen img")).to_have_count(0)
@@ -139,4 +148,9 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("45%", exact=True)).to_be_visible()
     expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
     expect(memory_page.get_by_role("button", name="Check now")).to_be_disabled()
+    memory_page.unroute("**/stevora-update*")
+    memory_page.route("**/stevora-update*",lambda route:route.fulfill(status=503,body="Update service unavailable"))
+    expect(memory_page.get_by_text("Showing last known data. Update service unavailable")).to_be_visible()
+    expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
+    expect(memory_page.get_by_role("button",name="Retry loading")).to_be_visible()
     browser.close()

@@ -12,7 +12,7 @@ function profileGlyph(icon) {
 "use strict";
 
 // Core and Supervisor authorize every operation using the active user's connection.
-function createStevoraManagement({call, supervisor, rest, tr, refresh, setLanguage, currentLanguage}) {
+function createStevoraManagement({call, supervisor, rest, tr, refresh, setLanguage, currentLanguage, report=()=>{}, showResult=()=>{}}) {
   const l = tr;
   const pick = (key,label,options,value) => ({key,label,options,value});
   const field = (key,label,value="",type="text",extra={}) => ({key,label,value,type,...extra});
@@ -20,6 +20,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
   const inherit = () => ["",l("Автоматично","Automatic")];
   const strings = list => list.map(x=>[x,x]);
   const dialogs = new Set();
+  let hostOperation = false;
   function closeAll(){for(const d of dialogs) d.close();}
   function editor(title,fields,save,submitLabel=l("Запази","Save")) {
     const d=document.createElement("dialog"),form=document.createElement("form");
@@ -54,10 +55,10 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
     form.append(error,submit,cancel);d.append(h,form);dialogs.add(d);
     d.onclose=()=>{form.reset();d.remove();dialogs.delete(d);};
     form.onsubmit=async e=>{
-      e.preventDefault();submit.disabled=true;error.textContent="";
+      e.preventDefault();if(submit.disabled)return;submit.disabled=true;error.textContent="";
       try {
-        const data={};readers.forEach(read=>read(data));await save(data);
-        if(d.open)d.close();
+        const data={};readers.forEach(read=>read(data));const result=await save(data);
+        if(result!==false&&d.open)d.close();
       } catch(err){error.textContent=err?.code==="conflict"?l("Друг клиент запази промени. Затвори и отвори редактора отново.","Another client saved changes. Reopen the editor to use that revision."):err?.message||String(err);}
       finally{submit.disabled=false;}
     };
@@ -168,9 +169,24 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
         field("address",l("Адреси с префикс, разделени със запетая","CIDR addresses, comma separated"),(ip.address||[]).join(", ")),
         field("gateway",l("Шлюз","Gateway"),ip.gateway),
         field("dns","DNS",(ip.nameservers||[]).join(", "))],async v=>{
-          if(!confirm(l("Промяната може да прекъсне връзката. Приложи?","Applying this network change can disconnect you. Continue?")))return;
           const list=x=>x.split(",").map(s=>s.trim()).filter(Boolean);
-          const ipv4={method:v.method};if(v.method==="static"){ipv4.address=list(v.address);ipv4.gateway=v.gateway||null;ipv4.nameservers=list(v.dns);}
+          const ipv4={method:v.method};
+          if(v.method==="static"){
+            const isAddress=value=>{const parts=value.split(".");return parts.length===4&&
+              parts.every(part=>/^\d{1,3}$/.test(part)&&Number(part)<=255);};
+            const isCIDR=value=>{const [address,prefix,...extra]=value.split("/");return !extra.length&&
+              isAddress(address)&&/^\d{1,2}$/.test(prefix)&&Number(prefix)<=32;};
+            ipv4.address=list(v.address);ipv4.gateway=v.gateway.trim()||null;ipv4.nameservers=list(v.dns);
+            if(!ipv4.address.length||!ipv4.address.every(isCIDR)||(ipv4.gateway&&!isAddress(ipv4.gateway))||
+              !ipv4.nameservers.every(isAddress))throw Error(l("Провери IPv4 адресите, префиксите, шлюза и DNS.",
+                "Check the IPv4 addresses, prefixes, gateway and DNS."));
+          }
+          const summary=[id,ip.method+" → "+v.method,
+            (ip.address||[]).join(", ")+" → "+(ipv4.address||[]).join(", "),
+            (ip.gateway||"")+" → "+(ipv4.gateway||""),
+            (ip.nameservers||[]).join(", ")+" → "+(ipv4.nameservers||[]).join(", ")].join("\n");
+          if(!confirm(l("Промяната може да прекъсне връзката. Осигури достъп през локалната конзола.",
+            "This can disconnect you. Make sure you have local console access.")+"\n\n"+summary))return false;
           await supervisor("/network/interface/"+encodeURIComponent(id)+"/update","POST",{ipv4});await refresh();
         });
     },l("Редактирай","Edit"));
@@ -225,11 +241,31 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
     },l("Редактирай","Edit"));
   }
   async function host(action){
-    const endpoints={reboot:"/host/reboot",shutdown:"/host/shutdown",coreRestart:"/core/restart",coreUpdate:"/core/update",supervisorUpdate:"/supervisor/update"};
-    if(!confirm(l("Изпълни избраното системно действие?","Run the selected system operation?")))return;
-    await supervisor(endpoints[action],"POST",{});
+    const operations={
+      reboot:["/host/reboot","Рестарт на хоста","Restart the host"],
+      shutdown:["/host/shutdown","Изключване на хоста","Shut down the host"],
+      coreRestart:["/core/restart","Рестарт на Home Assistant Core","Restart Home Assistant Core"],
+      coreUpdate:["/core/update","Обновяване на Home Assistant Core","Update Home Assistant Core"],
+      supervisorUpdate:["/supervisor/update","Обновяване на Supervisor","Update Supervisor"]
+    };
+    const operation=operations[action];
+    if(!operation||hostOperation)return;
+    const [endpoint,bg,en]=operation;
+    if(!confirm(l(bg,en)+"? "+l("Връзката може временно да прекъсне.","The connection may drop.")))return;
+    hostOperation=true;
+    report(l("Изпращане: ","Requesting: ")+l(bg,en));
+    try{
+      await supervisor(endpoint,"POST",{});
+      report(l("Заявката е приета. ","Request accepted. ")+
+        (action==="shutdown"?l("Включи хоста отново, за да се свържеш.","Power the host on again to reconnect."):
+          l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
+    }finally{hostOperation=false;}
   }
   const actions={rooms,devices,localizedDevices,visibility,assist,general,network,profile,password,issueToken,revokeToken,accounts,
-    check:async()=>{const s=await rest("/api/config/core/check_config","POST");alert([s.result,s.errors,s.warnings].filter(Boolean).join("\n"));}};
+    check:async()=>{
+      const s=await rest("/api/config/core/check_config","POST");
+      showResult(l("Проверка на конфигурацията","Configuration check"),
+        [s.result,s.errors,s.warnings].filter(Boolean).map(value=>typeof value==="string"?value:JSON.stringify(value,null,2)).join("\n"));
+    }};
   return {closeAll,run:action=>actions[action]?actions[action]():host(action)};
 }

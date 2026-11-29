@@ -192,6 +192,7 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
             "device_class": device_class, "state_class": attrs.get("state_class"),
             "unit": attrs.get("unit_of_measurement"),
             "diagnostic": item["entity_category"] == "diagnostic",
+            "configuration": item["entity_category"] == "config",
             "availability": availability(state), "read_only": not actions,
             "measurements": ["state", *[key for key in MEASUREMENTS.get(domain, ()) if attrs.get(key) is not None]],
             "names": {locale: localize_name(item["source_name"], locale, item["translations"])
