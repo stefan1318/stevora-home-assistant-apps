@@ -17,7 +17,7 @@ The bridge uses the **existing Home Assistant WebSocket authentication**. It nev
 
 - `stevora_memory/read`: `filename` from fixed allowlist; returns `content`, `truncated`
 - `stevora_memory/search`: `query` 1–200 characters; returns up to 50 bounded matches
-- `stevora_memory/proposals`: `limit` 1–30; returns review queue including SHA-256 revisions
+- `stevora_memory/proposals`: `limit` 1–30, optional `pending_only` and `before`; returns proposals with SHA-256 revisions and a `next_cursor` when more are available
 - `stevora_memory/decide`: `proposal_id`, `revision`, `action` (`approve` or `reject`); administrator-only transactional review
 - `stevora_memory/health`: storage health and available files
 
@@ -38,3 +38,19 @@ administrator and refresh after enabling the bridge. The **Memory** navigation
 entry appears after the authenticated bridge health check succeeds. The screen
 reads the available knowledge base and sync report and lists recent proposals
 for review. If storage is unavailable, the screen reports that state.
+
+## Upgrade an existing bridge for STEVORA OS LAB 1.1.3
+
+1. Create a Home Assistant backup. Keep a copy of the existing
+   `/config/custom_components/stevora_memory_bridge/` directory.
+2. Copy `__init__.py`, `storage.py`, and `manifest.json` from
+   `stevora_memory_bridge/custom_components/stevora_memory_bridge/` in the
+   `stevora-os-lab-v1.1.3` source tag into that directory. The
+   `stevora_memory_bridge:` entry already in `configuration.yaml` is sufficient.
+   The bridge keeps using the existing `/config/stevora/memory/` store.
+3. Run `ha core check`. If it passes, run `ha core restart`. If it fails,
+   restore the previous bridge files and validate again.
+4. On Pi 4, install the signed LAB 1.1.3 release through STEVORA Update Center
+   and restart when prompted. In Memory, verify that search responds and
+   the review queue can load more proposals. Select individual records
+   or select the loaded records to assemble a group for approval.
