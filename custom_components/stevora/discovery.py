@@ -164,6 +164,7 @@ def build_manifest(hass, entry, *, adaptive=False):
             "user_ids": profile.get("user_ids", []),
             **({
                 "registry_id": getattr(entity, "id", None),
+                "device_name": (getattr(device, "name_by_user", None) or getattr(device, "name", None)) if device else None,
                 "device_class": getattr(entity, "device_class", None)
                                 or getattr(entity, "original_device_class", None),
                 "entity_category": entity_category,

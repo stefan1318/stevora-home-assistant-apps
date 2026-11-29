@@ -248,6 +248,8 @@
           if(i>=0)state.entities[i]=e;else state.entities.push(e);
           document.dispatchEvent(new Event("stevora-device-update"));
           if(!adaptiveView() && ["home","rooms","devices","lighting","climate","scenes","automations"].includes(state.view))renderContent();
+        }else if(e&&state.adaptiveStates.has(entityId)){
+          document.dispatchEvent(new Event("stevora-device-update"));
         }
       }
     });
@@ -302,6 +304,42 @@
     const name=[item?.names?.[locale] || info(current),area && areaName(area)].filter(Boolean).join(" · ");
     openStevoraDevice({id,entity,profile:()=>deviceProfile(id)||{},canControl:allowed,call,tr,name,
       temperatureUnit:state.temperatureUnit,observations:item?.measurements});
+  }
+  function physicalDeviceName(id){
+    const device=state.deviceRegistry.find(row=>"device:"+row.id===id);
+    return device?.name_by_user||device?.name||
+      state.adaptiveCatalog?.devices?.find(row=>row.id===id)?.name||"";
+  }
+  function openPhysicalDevice(id){
+    const socket=state.ws;
+    const lookup=()=>state.adaptiveCatalog?.capabilities.filter(row=>row.device_id===id)||[];
+    const rows=lookup();
+    if(!state.connected||rows.length<2)return;
+    const preferred=rows.find(row=>!isTechnicalCapability(row)&&row.actions?.length)||
+      rows.find(row=>!isTechnicalCapability(row))||rows[0];
+    const members=rows.map(row=>{
+      const target=row.entity_id;
+      const current=()=>lookup().find(candidate=>candidate.entity_id===target);
+      const entity=()=>{
+        const active=current();
+        return active?(state.adaptiveStates.get(target)||
+          {entity_id:target,state:active.availability==="available"?"unknown":active.availability,
+            attributes:{unit_of_measurement:active.unit}}):null;
+      };
+      const profile=()=>current()?(deviceProfile(target)||{}):null;
+      const technical=isTechnicalCapability(row);
+      const canControl=()=>{
+        const capability=current();
+        return state.ws===socket&&state.connected&&Boolean(capability)&&capability.read_only!==true&&
+          !isTechnicalCapability(capability)&&profile()?.layout!=="info"&&controllable(state.adaptiveStates.get(target));
+      };
+      return {id:target,name:[row.names?.[locale]||info(entity()),
+        row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
+        entity,profile,canControl,call,tr,temperatureUnit:state.temperatureUnit,
+        observations:row.measurements,technical};
+    });
+    openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
+      members,tr,active:()=>state.connected&&state.ws===socket&&lookup().length>0});
   }
   function managementButton(key,bg,en){
     return '<button data-management="'+key+'">'+esc(tr(bg,en))+'</button>';
@@ -1003,10 +1041,11 @@
     const catalog=state.adaptiveCatalog;
     const category=state.view.startsWith("system:")?state.view.slice(7):state.view==="devices"?null:state.view;
     const title=StevoraAdaptive.categories(catalog).get(category)?.[locale]||t("devices");
-    const items=StevoraAdaptive.rows(catalog,category,state.room,state.filter,locale);
-    const regular=items.filter(item=>!isTechnicalCapability(item));
-    const technical=items.filter(isTechnicalCapability);
-    const render=group=>StevoraAdaptive.render(group,state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph);
+    const groups=StevoraAdaptive.physicalGroups(catalog,category,state.room,state.filter,locale,
+      physicalDeviceName,isTechnicalCapability);
+    const regular=groups.filter(group=>!group.technical);
+    const technical=groups.filter(group=>group.technical);
+    const render=group=>StevoraAdaptive.renderPhysical(group,state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph);
     const details=technical.length?'<details class="panel" data-adaptive-diagnostics><summary>'+
       esc(tr("Диагностика и конфигурация","Diagnostics and configuration"))+' ('+technical.length+')</summary>'+
       roomSections(technical,item=>item.area_id,render)+'</details>':"";
@@ -1393,6 +1432,7 @@
     const card=ev.target.closest("[data-detail]");
     if(card&&(!btn||btn===card||btn.hasAttribute("data-open-detail"))){try{await deviceDetails(card.dataset.detail);}catch(e){notice(formatError(e),true);}return;}
     if(!btn)return;
+    if(btn.dataset.physicalDevice){try{openPhysicalDevice(btn.dataset.physicalDevice);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.memoryAction){await memoryAction(btn.dataset.memoryAction,btn.dataset.proposalId);return;}
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.coreSettings){openCoreSettings(btn.dataset.coreSettings,btn.textContent);return;}

@@ -205,10 +205,16 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
         capabilities.append(capability)
         grouped[device_id].append(capability)
 
+    device_names = {
+        "device:" + row["device_id"]: row["device_name"]
+        for row in scoped["entities"] if row.get("device_id") and row.get("device_name")
+    }
     devices, systems = [], defaultdict(list)
     for device_id, members in sorted(grouped.items()):
         devices.append({
-            "id": device_id, "area_ids": sorted({item["area_id"] for item in members}),
+            "id": device_id,
+            **({"name": device_names[device_id]} if device_id in device_names else {}),
+            "area_ids": sorted({item["area_id"] for item in members}),
             "capability_ids": [item["id"] for item in members],
             "availability": group_availability(members),
             **({"override": overrides.get(device_id, {})} if configuration_revision is not None else {}),

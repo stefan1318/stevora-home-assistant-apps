@@ -109,3 +109,8 @@ button.adaptive-device{display:flex;align-items:center;gap:14px;text-align:left;
 .memory-actions input[type="checkbox"] { width:auto; }
 .memory-proposal { margin-block:.65rem; }
 .memory-proposal p { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+dialog.physical-device-sheet{width:min(640px,calc(100vw - 28px))}
+.physical-device-capability{border-top:1px solid var(--border);padding-block:12px}
+.physical-device-capability h3{font-size:15px;margin:0;overflow-wrap:anywhere}
+.physical-device-sheet .adaptive-measurements{margin-bottom:4px}

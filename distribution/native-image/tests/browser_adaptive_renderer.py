@@ -38,20 +38,25 @@ with sync_playwright() as pw:
             ["light.hall","Hall light","hall","lighting","","on"],
             ["fan.desk","Desk fan","office","fans","","on"],
             ["sensor.room","Humidity","office","general","","42"],
+            ["switch.hub","Power","office","lighting","","off"],
+            ...Array.from({length:8},(_,i)=>["sensor.hub_"+i,"Reading "+i,"office","general","",String(i)]),
+            ["sensor.hub_diagnostic","Hub diagnostic","office","general","","unavailable"],
           ];
-          const caps = items.map(([id,name,area,category,icon])=>({
+          const caps = items.map(([id,name,area,category,icon,state])=>({
             id, entity_id:id, names:{en:name}, area_id:area, icon,
-            classification:{category}, availability:"available", measurements:["state"],
+            classification:{category}, availability:state==="unavailable"?"unavailable":"available", measurements:["state"],
+            device_id:id.includes(".hub")?"device:hub":id, diagnostic:id==="sensor.hub_diagnostic",
+            read_only:id.startsWith("sensor."),
           }));
           const states=items.map(([id,name,area,category,icon,state])=>({
             entity_id:id,state,attributes:{friendly_name:name},
           }));
           state.adaptiveStates=new Map(states.map(entity=>[entity.entity_id,entity]));
-          state.adaptiveCatalog={rooms:[{id:"office",name:"Office"},{id:"hall",name:"Hall"}],capabilities:caps,
-            systems:[{category:"lighting",labels:{en:"Lighting"},capability_ids:["switch.desk","light.hall"]},
+          state.adaptiveCatalog={devices:[{id:"device:hub",name:"Test Hub"}],rooms:[{id:"office",name:"Office"},{id:"hall",name:"Hall"}],capabilities:caps,
+            systems:[{category:"lighting",labels:{en:"Lighting"},capability_ids:["switch.desk","light.hall","switch.hub"]},
               {category:"fans",labels:{en:"Fans"},capability_ids:["fan.desk"]}]};
-          state.stevoraManifest={entities:[{entity_id:"switch.desk",available_controls:["toggle"]}],
-            controllable_entities:["switch.desk"]};
+          state.stevoraManifest={entities:["switch.desk","switch.hub"].map(entity_id=>({entity_id,available_controls:["toggle"]})),
+            controllable_entities:["switch.desk","switch.hub"]};
           state.connected=true;
           window.deviceCalls=[];
           state.ws={readyState:WebSocket.OPEN,send(raw){
@@ -65,6 +70,14 @@ with sync_playwright() as pw:
           state.view="lighting";
           nav();
           document.querySelector("#screen").innerHTML=renderAdaptive();
+        },
+        filter(query) {
+          state.filter=query;
+          document.querySelector("#screen").innerHTML=renderAdaptive();
+        },
+        removeReading() {
+          state.adaptiveCatalog.capabilities=state.adaptiveCatalog.capabilities.filter(item=>item.entity_id!=="sensor.hub_0");
+          document.dispatchEvent(new Event("stevora-device-update"));
         },
       };
       window.memoryTest = {
@@ -128,6 +141,21 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_role("dialog")).to_be_visible()
     expect(memory_page.get_by_role("heading",name="Hall light · Hall")).to_be_visible()
     memory_page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    memory_page.evaluate('controlTest.filter("Reading 7")')
+    expect(memory_page.locator('[data-physical-device]')).to_have_count(1)
+    memory_page.get_by_role("button",name="Test Hub").click()
+    hub=memory_page.get_by_role("dialog",name="Test Hub")
+    expect(hub.get_by_role("heading",name="Power",exact=True)).to_be_visible()
+    expect(hub.get_by_role("heading",name="Reading 7",exact=True)).to_be_visible()
+    expect(hub.locator(".physical-device-capability")).to_have_count(10)
+    expect(hub.get_by_role("heading",name="Hub diagnostic")).to_be_hidden()
+    hub.get_by_text("Diagnostics and configuration",exact=True).click()
+    expect(hub.get_by_text("Unavailable",exact=True)).to_be_visible()
+    hub.get_by_role("button",name="Turn on",exact=True).click()
+    assert memory_page.evaluate("deviceCalls.at(-1).target.entity_id") == "switch.hub"
+    memory_page.evaluate("controlTest.removeReading()")
+    expect(hub.get_by_role("heading",name="Reading 0",exact=True)).to_be_hidden()
+    hub.get_by_role("button",name="Close").click()
     fixture = {
         "installed_version": "1.1.1", "channel": "LAB", "publisher_configured": True,
         "manual_upload_allowed": False, "status": "idle", "phase": "current",

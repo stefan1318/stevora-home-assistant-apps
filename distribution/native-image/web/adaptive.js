@@ -46,6 +46,47 @@ const StevoraAdaptive = (() => {
       && (!needle || name(item,locale).toLocaleLowerCase(locale).includes(needle)));
   }
 
+  function physicalGroups(catalog,category,area,query,locale,deviceName,isTechnical){
+    const members=new Map(), matches=rows(catalog,category,area,"",locale);
+    for(const item of catalog.capabilities){
+      if(!item.device_id)continue;
+      if(!members.has(item.device_id))members.set(item.device_id,[]);
+      members.get(item.device_id).push(item);
+    }
+    const byDevice=new Map();
+    const needle=query.trim().toLocaleLowerCase(locale);
+    for(const item of matches){
+      const siblings=members.get(item.device_id)||[item];
+      const grouped=siblings.length>1;
+      const key=grouped?"group:"+item.device_id:"capability:"+item.id;
+      const preferred=siblings.find(candidate=>!isTechnical(candidate)&&candidate.actions?.length)||
+        siblings.find(candidate=>!isTechnical(candidate))||siblings[0];
+      const title=grouped?deviceName(item.device_id)||name(preferred,locale):name(item,locale);
+      if(needle&&![title,...siblings.map(candidate=>name(candidate,locale))].some(
+        value=>value.toLocaleLowerCase(locale).includes(needle)))continue;
+      if(!byDevice.has(key))byDevice.set(key,{grouped,deviceId:item.device_id,title,featured:item,
+        area_id:item.area_id,members:siblings,technical:siblings.every(isTechnical)});
+      else if(isTechnical(byDevice.get(key).featured)&&!isTechnical(item)){
+        byDevice.get(key).featured=item;
+        byDevice.get(key).area_id=item.area_id;
+      }
+    }
+    return [...byDevice.values()];
+  }
+
+  function renderPhysical(groups,states,locale,stateLabel,customIcon){
+    return '<div class="cards">'+groups.map(group=>{
+      if(!group.grouped)return tile(group.featured,states,locale,stateLabel,customIcon);
+      const item=group.featured,state=reading(item,states.get(item.entity_id),"state",locale,stateLabel);
+      const glyph=customIcon(item.icon)||icon(item.classification?.category);
+      return '<button type="button" class="device-card adaptive-device" data-physical-device="'+
+        esc(group.deviceId)+'" data-capability-card="'+esc(item.id)+'"><span class="tile-icon" aria-hidden="true">'+
+        esc(glyph)+'</span><span><strong>'+esc(group.title)+'</strong><small data-observation="state">'+esc(state)+
+        '</small><small>'+group.members.length+' '+(locale==="bg"?"функции и показания":"functions and readings")+
+        '</small></span></button>';
+    }).join("")+'</div>';
+  }
+
   function reading(item, snapshot, key, locale, stateLabel) {
     if (!snapshot || ["unavailable","unknown"].includes(snapshot.state)) {
       return label(snapshot?.state || (item.availability === "available" ? "missing" : item.availability), locale);
@@ -62,16 +103,18 @@ const StevoraAdaptive = (() => {
   };
   const icon = category => icons[category] || icons.general;
 
-  function render(items, states, locale, stateLabel, customIcon=()=>null) {
-    return '<div class="cards">'+items.map(item => {
-      const state = reading(item,states.get(item.entity_id),"state",locale,stateLabel);
-      const glyph = customIcon(item.icon) || icon(item.classification?.category);
-      return '<button type="button" class="device-card adaptive-device" data-detail="'
-        +esc(item.entity_id)+'" data-capability-card="'+esc(item.id)+'"><span class="tile-icon" aria-hidden="true">'
-        +esc(glyph)+'</span><span><strong>'+esc(name(item,locale))
-        +'</strong><small data-observation="state">'+esc(state)+'</small></span></button>';
-    }).join("")+'</div>';
+  function tile(item,states,locale,stateLabel,customIcon){
+    const state = reading(item,states.get(item.entity_id),"state",locale,stateLabel);
+    const glyph = customIcon(item.icon) || icon(item.classification?.category);
+    return '<button type="button" class="device-card adaptive-device" data-detail="'
+      +esc(item.entity_id)+'" data-capability-card="'+esc(item.id)+'"><span class="tile-icon" aria-hidden="true">'
+      +esc(glyph)+'</span><span><strong>'+esc(name(item,locale))
+      +'</strong><small data-observation="state">'+esc(state)+'</small></span></button>';
   }
 
-  return {API, valid, categories, rows, reading, render, icon, label};
+  function render(items, states, locale, stateLabel, customIcon=()=>null) {
+    return '<div class="cards">'+items.map(item=>tile(item,states,locale,stateLabel,customIcon)).join("")+'</div>';
+  }
+
+  return {API, valid, categories, rows, reading, render, physicalGroups, renderPhysical, icon, label};
 })();

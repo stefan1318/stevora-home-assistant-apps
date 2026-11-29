@@ -87,14 +87,12 @@ function climatePanel({entity, allowed, apply, tr, error, temperatureUnit}) {
   }
   return {panel,render};
 }
-function openStevoraDevice({id, entity, profile, canControl, call, tr, name, temperatureUnit, observations}) {
+function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temperatureUnit, observations}) {
   const current = entity();
   if (!current || !profile()) throw new Error(tr("Устройството вече не е достъпно", "Device no longer available"));
   const domain = id.split(".")[0];
-  const dialog = document.createElement("dialog");
-  dialog.className = "details-dialog flow-dialog device-sheet";
-  const heading = document.createElement("h2");
-  heading.textContent = name;
+  const content = document.createElement("div");
+  content.className = "device-capability-controls";
   const status = document.createElement("p");
   const fields = document.createElement("section");
   const error = document.createElement("p");
@@ -184,28 +182,21 @@ function openStevoraDevice({id, entity, profile, canControl, call, tr, name, tem
   };
   const readings=document.createElement("dl");
   readings.className="adaptive-measurements";
-  dismissOnBackdrop(dialog);
-  const close=document.createElement("button");
-  close.textContent=tr("Затвори","Close"); close.onclick=()=>dialog.close();
-  close.className="sheet-close";
-  close.setAttribute("aria-label",close.textContent); close.textContent="×";
-  const caption=document.createElement("small");
-  caption.textContent=domain==="climate"?tr("Климатизация","Climate"):tr("Устройство","Device");
-  dialog.append(caption,heading,close);
   let climate;
   if(domain==="climate"){
     climate=climatePanel({entity,allowed,apply,tr,error,temperatureUnit});
-    dialog.append(climate.panel,status);
+    content.append(climate.panel,status);
     if(fields.childElementCount){
       const details=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent=tr("Допълнителни контроли","Additional controls");
-      details.append(summary,fields);dialog.append(details);
+      details.append(summary,fields);content.append(details);
     }
-  }else dialog.append(status,power,fields);
-  dialog.append(readings,error);
+  }else content.append(status,power,fields);
+  content.append(readings,error);
   const refresh = () => {
     const next=entity();
-    if (!next || !profile()) {dialog.close();return;}
+    if (!next || !profile()) {content.hidden=true;return;}
+    content.hidden=false;
     climate?.render();
     power.hidden=!allowed("toggle") || !["on","off"].includes(next.state);
     power.disabled=power.hidden;
@@ -224,7 +215,69 @@ function openStevoraDevice({id, entity, profile, canControl, call, tr, name, tem
       input.disabled=!allowed(input.closest("form").dataset.control);
     status.textContent=(climate?tr("Текущ режим: ","Current mode: "):"")+[consumerState(next.state,tr),next.attributes?.unit_of_measurement].filter(Boolean).join(" · ");
   };
+  return {content,refresh};
+}
+
+function stevoraDeviceDialog(name,caption,tr){
+  const dialog=document.createElement("dialog");
+  dialog.className="details-dialog flow-dialog device-sheet";
+  const label=document.createElement("small");
+  label.textContent=caption;
+  const heading=document.createElement("h2");
+  heading.textContent=name;
+  heading.id="stevora-device-title";
+  dialog.setAttribute("aria-labelledby",heading.id);
+  const close=document.createElement("button");
+  close.onclick=()=>dialog.close();
+  close.className="sheet-close";
+  close.setAttribute("aria-label",tr("Затвори","Close"));
+  close.textContent="×";
+  dialog.append(label,heading,close);
+  dismissOnBackdrop(dialog);
+  return dialog;
+}
+
+function showStevoraDeviceDialog(dialog,refresh){
   document.addEventListener("stevora-device-update",refresh);
   dialog.onclose=()=>{document.removeEventListener("stevora-device-update",refresh);dialog.remove();};
-  document.body.append(dialog);dialog.showModal();refresh();
+  document.body.append(dialog);
+  dialog.showModal();
+  refresh();
+}
+
+function openStevoraDevice(options){
+  const {name,id,tr}=options, panel=stevoraCapabilityPanel(options);
+  const dialog=stevoraDeviceDialog(name,id.startsWith("climate.")?tr("Климатизация","Climate"):tr("Устройство","Device"),tr);
+  dialog.append(panel.content);
+  showStevoraDeviceDialog(dialog,()=>{
+    if(!options.entity()||!options.profile())dialog.close();else panel.refresh();
+  });
+}
+
+function openStevoraPhysicalDevice({name,members,active,tr}){
+  const dialog=stevoraDeviceDialog(name,tr("Физическо устройство","Physical device"),tr);
+  dialog.classList.add("physical-device-sheet");
+  const technical=document.createElement("details");
+  const summary=document.createElement("summary");
+  summary.textContent=tr("Диагностика и конфигурация","Diagnostics and configuration");
+  technical.append(summary);
+  const mounted=members.map(member=>{
+    const section=document.createElement("section");
+    section.className="physical-device-capability";
+    const title=document.createElement("h3");
+    title.textContent=member.name;
+    const panel=stevoraCapabilityPanel(member);
+    section.append(title,panel.content);
+    (member.technical?technical:dialog).append(section);
+    return {section,member,panel};
+  });
+  if(technical.childElementCount>1)dialog.append(technical);
+  showStevoraDeviceDialog(dialog,()=>{
+    if(!active()){dialog.close();return;}
+    for(const {section,member,panel} of mounted){
+      section.hidden=!member.entity();
+      if(!section.hidden)panel.refresh();
+    }
+    technical.hidden=!mounted.some(item=>item.member.technical&&!item.section.hidden);
+  });
 }
