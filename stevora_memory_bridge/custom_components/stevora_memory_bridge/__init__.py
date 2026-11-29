@@ -39,24 +39,35 @@ def _safe_read(filename: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _proposals(limit: int) -> list[dict]:
+def _proposals(limit: int, pending_only: bool, before: str | None) -> dict:
     folder = ROOT / "proposals"
-    if folder.is_symlink() or not folder.is_dir():
-        return []
+    if ROOT.is_symlink() or folder.is_symlink() or not folder.is_dir():
+        return {"proposals": [], "next_cursor": None}
     result = []
+    cursor = None
     for path in sorted(folder.glob("*.json"), reverse=True):
-        if len(result) >= limit:
-            break
-        if path.is_symlink() or path.stat().st_size > 16_000:
+        if before and path.name >= before:
             continue
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-            item = {key: record.get(key) for key in ("id", "category", "title", "details", "status", "created_at")}
-            item["revision"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 16_000:
+                continue
+            raw = path.read_bytes()
+            record = json.loads(raw)
+            if not isinstance(record, dict) or record.get("id") != path.stem:
+                continue
+            if pending_only and record.get("status") != "pending_review":
+                continue
+            if len(result) == limit:
+                return {"proposals": result, "next_cursor": cursor}
+            item = {key: record.get(key) for key in (
+                "id", "category", "title", "details", "source", "status", "created_at",
+            )}
+            item["revision"] = hashlib.sha256(raw).hexdigest()
             result.append(item)
+            cursor = path.name
         except (OSError, ValueError, TypeError):
             continue
-    return result
+    return {"proposals": result, "next_cursor": None}
 
 
 @websocket_api.websocket_command({
@@ -94,8 +105,11 @@ async def ws_search(hass: HomeAssistant, connection, msg):
             except (OSError, ValueError, UnicodeError):
                 continue
             for index, line in enumerate(content.splitlines(), 1):
-                if query in line.casefold():
-                    hits.append({"file": filename, "line": index, "text": line[:500]})
+                match = line.casefold().find(query)
+                if match >= 0:
+                    start = max(0, match - 80)
+                    excerpt = ("…" if start else "") + line[start:start + 500]
+                    hits.append({"file": filename, "line": index, "text": excerpt})
                     if len(hits) >= 50:
                         return hits
         return hits
@@ -106,14 +120,18 @@ async def ws_search(hass: HomeAssistant, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): "stevora_memory/proposals",
     vol.Optional("limit", default=20): vol.All(vol.Coerce(int), vol.Range(min=1, max=30)),
+    vol.Optional("pending_only", default=False): bool,
+    vol.Optional("before"): vol.Match(r"^[a-zA-Z0-9_-]{8,100}\.json$"),
 })
 @websocket_api.async_response
 async def ws_proposals(hass: HomeAssistant, connection, msg):
     if not connection.user.is_admin:
         connection.send_error(msg["id"], "unauthorized", "Admin required")
         return
-    result = await hass.async_add_executor_job(_proposals, msg["limit"])
-    connection.send_result(msg["id"], {"proposals": result})
+    result = await hass.async_add_executor_job(
+        _proposals, msg["limit"], msg["pending_only"], msg.get("before"),
+    )
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({
@@ -134,7 +152,7 @@ async def ws_health(hass: HomeAssistant, connection, msg):
                 if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_FILE:
                     files.append(name)
         return {"bridge": "ready", "storage_available": accessible, "files": files,
-                "read_only": True, "api_version": 1}
+                "read_only": False, "api_version": 1, "proposal_pagination": True}
 
     connection.send_result(msg["id"], await hass.async_add_executor_job(check))
 

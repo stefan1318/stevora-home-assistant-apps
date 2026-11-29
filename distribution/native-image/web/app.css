@@ -104,3 +104,8 @@ button.adaptive-device{display:flex;align-items:center;gap:14px;text-align:left;
 .update-history{list-style:none;margin:0;padding:0}
 .update-history li{display:flex;align-items:baseline;flex-wrap:wrap;gap:.4rem 1rem;padding:.55rem 0;border-top:1px solid var(--border)}
 .update-diagnostic{color:#ffd7a3}
+
+.memory-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-block:.6rem; }
+.memory-actions input[type="checkbox"] { width:auto; }
+.memory-proposal { margin-block:.65rem; }
+.memory-proposal p { white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -440,38 +440,157 @@
   function visibleEntities(domain){
     return state.entities.filter(e=>(!domain||domain==="all"||e.entity_id.startsWith(domain+"."))&&isAllowed(e)&&(!state.room||entityArea(e)===state.room));
   }
+  function memoryQueue(before){
+    return call({type:"stevora_memory/proposals",limit:30,
+      ...(state.memoryHealth.proposal_pagination?{pending_only:true,...(before?{before}:{})}:{})});
+  }
+
   async function loadMemory(){
     const socket=state.ws, health=state.memoryHealth;
-    const read=filename=>health.files?.includes(filename)
-      ? tryCall({type:"stevora_memory/read",filename},null) : null;
-    const [knowledge,sync,proposals]=await Promise.all([
+    const read=filename=>tryCall({type:"stevora_memory/read",filename},null);
+    const [knowledge,sync,queue]=await Promise.all([
       read("knowledge_base.md"),read("memory_status.json"),
-      health.storage_available?tryCall({type:"stevora_memory/proposals",limit:20},null):null,
+      memoryQueue().catch(()=>null),
     ]);
     if(socket!==state.ws||health!==state.memoryHealth||!state.admin||!state.connected)return;
-    state.memoryData={knowledge,sync,proposals};
+    if(state.memoryData){
+      state.memoryData.knowledge=knowledge;
+      state.memoryData.sync=sync;
+      return;
+    }
+    state.memoryData={knowledge,sync,queue,selected:new Set(),query:"",results:null,busy:false,message:"",failed:[]};
+  }
+
+  function memoryReviewActive(data){
+    return state.admin && state.connected && state.memoryData===data;
+  }
+
+  async function memoryAction(action,id){
+    const data=state.memoryData;
+    if(!data||!memoryReviewActive(data)||data.busy)return;
+    const queue=data.queue?.proposals||[];
+    const pending=queue.filter(item=>item.status==="pending_review"&&item.revision);
+    if(action==="select"){
+      const all=pending.every(item=>data.selected.has(item.id));
+      for(const item of pending)all?data.selected.delete(item.id):data.selected.add(item.id);
+      renderContent();
+      return;
+    }
+    const approvals=action==="approve"?pending.filter(item=>id?item.id===id:data.selected.has(item.id)):[];
+    if(action==="approve"&&(!approvals.length||!confirm(tr(
+      "Одобряване на "+approvals.length+" предложения и запис в паметта?",
+      "Approve "+approvals.length+" selected proposals and save them to memory?"
+    ))))return;
+    data.busy=true;
+    renderContent();
+    try{
+      if(action==="refresh"){
+        data.queue=await memoryQueue();
+        data.selected.clear();
+      }
+      if(action==="more"){
+        const page=await memoryQueue(data.queue.next_cursor);
+        const known=new Set(queue.map(item=>item.id));
+        data.queue={...page,proposals:queue.concat(page.proposals.filter(item=>!known.has(item.id)))};
+      }
+      if(action==="approve"){
+        let approved=0;
+        data.failed=[];
+        for(const item of approvals){
+          if(!memoryReviewActive(data))break;
+          try {
+            const result=await call({type:"stevora_memory/decide",proposal_id:item.id,
+              revision:item.revision,action:"approve"});
+            if(result?.status!=="approved")throw new Error(tr("Непотвърден резултат","Approval was not confirmed"));
+            data.selected.delete(item.id);
+            data.queue.proposals=data.queue.proposals.filter(candidate=>candidate.id!==item.id);
+            approved++;
+          } catch(error){
+            data.failed.push((item.title||item.id)+": "+formatError(error));
+          }
+        }
+        data.message=tr("Одобрени: ","Approved: ")+approved+" · "+tr("Неуспешни: ","Failed: ")+data.failed.length;
+        if(data.query&&memoryReviewActive(data))await updateMemorySearch(data);
+      }
+    } catch(error){
+      data.message=formatError(error);
+    } finally{
+      data.busy=false;
+      if(memoryReviewActive(data)&&state.view==="memory")renderContent();
+    }
+  }
+
+  async function updateMemorySearch(data){
+    try{
+      const response=await call({type:"stevora_memory/search",query:data.query});
+      data.results=response.results;
+      data.searchError="";
+    } catch(error){
+      data.results=null;
+      data.searchError=formatError(error);
+    }
+  }
+
+  async function searchMemory(form){
+    const data=state.memoryData;
+    if(!data||!memoryReviewActive(data)||data.busy)return;
+    const query=form.elements.query.value.trim();
+    if(!query)return;
+    data.query=query;
+    data.busy=true;
+    renderContent();
+    try{await updateMemorySearch(data)}
+    finally{
+      data.busy=false;
+      if(memoryReviewActive(data)&&state.view==="memory"){
+        renderContent();
+        q('[data-form="memory-search"] input')?.focus();
+      }
+    }
   }
 
   function memoryView(){
     if(!state.admin||!state.memoryHealth)return "";
+    const title=hdr(tr("Памет и синхронизация","Memory & Sync"));
+    if(!state.memoryHealth.storage_available)return title+
+      empty(tr("Хранилището за памет е недостъпно.","Memory storage is unavailable."));
     const data=state.memoryData;
-    if(!state.memoryHealth.storage_available)return hdr(tr("Памет и синхронизация","Memory & Sync"))+
-      empty(tr("Модулът е активен. Хранилището за памет още не е достъпно.","The bridge is active. Memory storage is unavailable."));
-    const content=(record,missing)=>record
-      ? '<pre class="memory-content">'+esc(record.content)+'</pre>'+
-        (record.truncated?'<p>'+esc(tr("Показана е част от файла.","This file is shown in part."))+'</p>':"")
-      : empty(missing);
-    const proposals=data?.proposals?.proposals;
-    return hdr(tr("Памет и синхронизация","Memory & Sync"))+
-      (data?'<section class="panel"><h2>'+esc(tr("Състояние на синхронизацията","Sync status"))+'</h2>'+
-        content(data.sync,tr("Няма отчет за синхронизация.","No sync status file."))+
-      '</section><section class="panel"><h2>'+esc(tr("База знания","Knowledge base"))+'</h2>'+
-        content(data.knowledge,tr("Няма достъпен файл с база знания.","No knowledge base file is available."))+
-      '</section><section class="panel"><h2>'+esc(tr("Предложения за преглед","Proposals for review"))+'</h2>'+
-        (Array.isArray(proposals)?(proposals.map(item=>'<details class="device-card"><summary>'+
-          esc(item.title||item.id)+'</summary><small>'+esc(item.status||"")+'</small><p>'+
-          esc(item.details||"")+'</p></details>').join("")||empty(tr("Няма предложения.","No proposals.")))
-          :empty(tr("Предложенията са недостъпни.","Proposals unavailable.")))+'</section>':empty(t("connecting")));
+    if(!data)return title+empty(t("connecting"));
+    const disabled=data.busy?" disabled":"";
+    const proposals=(data.queue?.proposals||[]).filter(item=>item.status==="pending_review");
+    const selectable=proposals.filter(item=>item.revision);
+    const all=selectable.length>0&&selectable.every(item=>data.selected.has(item.id));
+    const search='<section class="panel"><h2>'+esc(tr("Търсене в паметта","Search memory"))+'</h2>'+
+      '<form class="memory-actions" data-form="memory-search" role="search"><label>'+esc(tr("Дума или фраза","Word or phrase"))+
+      ' <input name="query" type="search" required maxlength="200" value="'+esc(data.query)+'"></label><button'+disabled+'>'+
+      esc(tr("Търси","Search"))+'</button></form><div aria-live="polite">'+
+      (data.searchError?empty(data.searchError):Array.isArray(data.results)?
+        (data.results.length?'<ol>'+data.results.map(hit=>'<li><small>'+esc(hit.file)+' · '+esc(hit.line)+
+          '</small><p>'+esc(hit.text)+'</p></li>').join("")+'</ol>':
+          empty(tr("Няма съвпадения в паметта.","No matches in memory."))):"")+'</div></section>';
+    const actions='<div class="memory-actions"><button data-memory-action="select"'+
+      (!selectable.length?" disabled":disabled)+'>'+esc(all?tr("Изчисти избора","Clear selection"):tr("Избери заредените","Select loaded"))+
+      '</button><button data-memory-action="approve"'+(!data.selected.size?" disabled":disabled)+'>'+
+      esc(tr("Одобри избраните","Approve selected"))+' ('+data.selected.size+')</button>'+
+      '<button data-memory-action="refresh"'+disabled+'>'+esc(tr("Обнови","Refresh"))+'</button></div>';
+    const list=proposals.map(item=>'<article class="device-card memory-proposal"><details data-memory-proposal="'+esc(item.id)+
+      '"><summary>'+esc(item.title||item.id)+'</summary><small>'+esc(item.category||"")+
+      (item.source?" · "+esc(item.source):"")+'</small><p>'+esc(item.details||"")+'</p></details>'+
+      (item.revision?'<div class="memory-actions"><label><input type="checkbox" data-memory-select="'+esc(item.id)+'"'+
+        (data.selected.has(item.id)?" checked":"")+disabled+'> '+esc(tr("Избери","Select"))+
+        '</label><button data-memory-action="approve" data-proposal-id="'+esc(item.id)+'"'+disabled+'>'+
+        esc(tr("Одобри","Approve"))+'</button></div>':"")+'</article>').join("");
+    const record=(label,value)=>value?'<details class="panel"><summary>'+esc(label)+
+      '</summary><pre class="memory-content">'+esc(value.content)+'</pre>'+
+      (value.truncated?'<p>'+esc(tr("Показана е част от файла.","This file is shown in part."))+'</p>':"")+'</details>':"";
+    return title+search+'<section class="panel"><h2>'+esc(tr("Предложения за преглед","Proposals for review"))+'</h2>'+
+      actions+'<div role="status">'+esc(data.busy?tr("Обработка…","Working…"):data.message)+'</div>'+
+      (data.failed.length?'<ul>'+data.failed.map(error=>'<li>'+esc(error)+'</li>').join("")+'</ul>':"")+
+      (list||empty(data.queue?tr("Няма предложения за преглед.","No proposals to review."):
+        tr("Предложенията са недостъпни.","Proposals unavailable.")))+
+      (data.queue?.next_cursor?'<button data-memory-action="more"'+disabled+'>'+
+        esc(tr("Зареди още","Load more"))+'</button>':"")+'</section>'+
+      record(tr("База знания","Knowledge base"),data.knowledge)+record(tr("Състояние на синхронизацията","Sync status"),data.sync);
   }
 
   function nav(){
@@ -861,7 +980,12 @@
     }
     const expanded=new Set([...q("#screen").querySelectorAll("details[data-capability-card][open]")]
       .map(node=>node.dataset.capabilityCard));
+    const openProposals=new Set([...q("#screen").querySelectorAll("details[data-memory-proposal][open]")]
+      .map(node=>node.dataset.memoryProposal));
     q("#screen").innerHTML=result;
+    for(const node of q("#screen").querySelectorAll("details[data-memory-proposal]")){
+      node.open=openProposals.has(node.dataset.memoryProposal);
+    }
     for(const node of q("#screen").querySelectorAll("details[data-capability-card]")){
       node.open=expanded.has(node.dataset.capabilityCard);
     }
@@ -1187,6 +1311,7 @@
     const card=ev.target.closest("[data-detail]");
     if(card&&(!btn||btn===card||btn.hasAttribute("data-open-detail"))){try{await deviceDetails(card.dataset.detail);}catch(e){notice(formatError(e),true);}return;}
     if(!btn)return;
+    if(btn.dataset.memoryAction){await memoryAction(btn.dataset.memoryAction,btn.dataset.proposalId);return;}
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.coreSettings){openCoreSettings(btn.dataset.coreSettings,btn.textContent);return;}
     if(btn.hasAttribute("data-voice")){try{await toggleVoice();}catch(e){notice(formatError(e),true);}return;}
@@ -1245,6 +1370,17 @@
     }
   });
   document.addEventListener("change",ev=>{
+    const id=ev.target.dataset.memorySelect, data=state.memoryData;
+    if(id&&data&&memoryReviewActive(data)&&!data.busy){
+      if(ev.target.checked)data.selected.add(id);else data.selected.delete(id);
+      const submit=q('[data-memory-action="approve"]:not([data-proposal-id])');
+      submit.disabled=!data.selected.size;
+      submit.textContent=tr("Одобри избраните","Approve selected")+" ("+data.selected.size+")";
+      const select=q('[data-memory-action="select"]');
+      select.textContent=data.queue.proposals.filter(item=>item.status==="pending_review"&&item.revision)
+        .every(item=>data.selected.has(item.id))?tr("Изчисти избора","Clear selection"):tr("Избери заредените","Select loaded");
+      return;
+    }
     if(ev.target.matches("[data-room]")){
       state.room=ev.target.value;renderContent();
     }
@@ -1267,6 +1403,7 @@
         const submit=form.querySelector("button");submit.disabled=true;installingUpdate=true;
         try{await updateRequest(file,release);await loadAdmin("updates");renderContent();notice(tr("Пакетът е инсталиран. Рестартирай за активиране.","Package installed. Restart to activate."));}finally{submit.disabled=false;installingUpdate=false;}
       }
+      if(form.dataset.form==="memory-search")await searchMemory(form);
       if(form.dataset.form==="assist"){const message=form.querySelector('input[name="message"]').value;await chat(message)}
       if(form.dataset.form==="add-integration")await addIntegration(form);
     }catch(e){notice(formatError(e),true)}
