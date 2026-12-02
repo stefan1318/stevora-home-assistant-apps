@@ -1073,6 +1073,33 @@
         esc(tr("Обща система","Shared system"))+'</h2>'+render(systemIds)+'</section>':"")+zones;
     }).join("")||empty();
   }
+  function energyHistoryControls(catalog){
+    const meters=StevoraAdaptive.rows(catalog,"energy",state.room,state.filter,locale)
+      .filter(item=>!isTechnicalCapability(item)&&["W","kW","Wh","kWh"].includes(item.unit));
+    if(!meters.length)return "";
+    return '<details class="panel"><summary>'+esc(tr("История за 24 часа","24-hour history"))+'</summary>'+
+      '<div class="actions">'+meters.map(item=>'<button type="button" data-energy-history="'+esc(item.id)+'">'+
+        esc(item.names?.[locale]||item.entity_id)+'</button>').join("")+'</div></details>';
+  }
+  async function showEnergyHistory(id){
+    const socket=state.ws,installation=state.adaptiveCatalog?.installation_id;
+    const find=()=>state.adaptiveCatalog?.capabilities.find(item=>item.id===id &&
+      item.classification?.category==="energy" && !isTechnicalCapability(item));
+    const item=find();
+    if(!state.connected||!item||!["W","kW","Wh","kWh"].includes(item.unit))return;
+    const end=Date.now();
+    const history=await call({type:"history/history_during_period",
+      start_time:new Date(end-86400000).toISOString(),end_time:new Date(end).toISOString(),
+      entity_ids:[item.entity_id],include_start_time_state:false});
+    const current=find();
+    if(state.ws!==socket||!state.connected||state.adaptiveCatalog?.installation_id!==installation||
+       current?.entity_id!==item.entity_id||current.unit!==item.unit)return;
+    const readings=StevoraAdaptive.energyHistory(item,history?.[item.entity_id],locale);
+    const format=new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"short"});
+    showTextModal(item.names?.[locale]||item.entity_id,readings.length?
+      readings.map(({date,formatted})=>format.format(date)+" · "+formatted).join("\n"):
+      tr("Няма записани измервания за последните 24 часа.","No readings recorded in the last 24 hours."));
+  }
   function renderAdaptive(){
     const catalog=state.adaptiveCatalog;
     const category=state.view.startsWith("system:")?state.view.slice(7):state.view==="devices"?null:state.view;
@@ -1090,7 +1117,8 @@
       esc(tr("Диагностика и конфигурация","Diagnostics and configuration"))+' ('+technical.length+')</summary>'+
       roomSections(technical,item=>item.area_id,render)+'</details>':"";
     return hdr(title)+toolbar("devices",catalog.rooms)+
-      (regular.length?roomSections(regular,item=>item.area_id,render):technical.length?"":empty())+details;
+      (regular.length?roomSections(regular,item=>item.area_id,render):technical.length?"":empty())+details+
+      (category==="energy"?energyHistoryControls(catalog):"");
   }
   function updateAdaptiveReading(id,snapshot){
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
@@ -1255,7 +1283,7 @@
     dialog.className="details-dialog";
     const heading=document.createElement("h2");heading.textContent=title;
     const pre=document.createElement("pre");pre.textContent=text;
-    const close=document.createElement("button");close.textContent="Close";close.addEventListener("click",()=>dialog.close());
+    const close=document.createElement("button");close.textContent=tr("Затвори","Close");close.addEventListener("click",()=>dialog.close());
     dialog.append(heading,pre,close);
     dialog.addEventListener("close",()=>dialog.remove());
     document.body.append(dialog);dialog.showModal();
@@ -1487,6 +1515,13 @@
     const card=ev.target.closest("[data-detail]");
     if(card&&(!btn||btn===card||btn.hasAttribute("data-open-detail"))){try{await deviceDetails(card.dataset.detail);}catch(e){notice(formatError(e),true);}return;}
     if(!btn)return;
+    if(btn.dataset.energyHistory){
+      btn.disabled=true;
+      try{await showEnergyHistory(btn.dataset.energyHistory);}
+      catch(e){notice(tr("Историята не може да се зареди.","History could not be loaded."),true);}
+      finally{btn.disabled=false;}
+      return;
+    }
     if(btn.dataset.physicalDevice){try{openPhysicalDevice(btn.dataset.physicalDevice);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.memoryAction){await memoryAction(btn.dataset.memoryAction,btn.dataset.proposalId);return;}
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}

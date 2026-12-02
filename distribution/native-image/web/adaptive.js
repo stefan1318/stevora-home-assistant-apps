@@ -107,6 +107,19 @@ const StevoraAdaptive = (() => {
     return new Intl.NumberFormat(locale, {maximumFractionDigits: 6}).format(value * factor) + " " + label;
   }
 
+  function energyHistory(item, rows, locale) {
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap(row => {
+      const value = row?.s ?? row?.state;
+      const timestamp = row?.lu ?? row?.last_updated;
+      const attributes = row?.a ?? row?.attributes;
+      if (timestamp == null || !attributes?.unit_of_measurement) return [];
+      const date = new Date(typeof timestamp === "number" ? timestamp * 1000 : timestamp);
+      const formatted = energyReading(item, {state: value, attributes}, locale);
+      return formatted && Number.isFinite(date.getTime()) ? [{date, formatted}] : [];
+    }).sort((left, right) => right.date - left.date).slice(0, 20);
+  }
+
   function reading(item, snapshot, key, locale, stateLabel) {
     if (!snapshot || ["unavailable","unknown"].includes(snapshot.state)) {
       return label(snapshot?.state || (item.availability === "available" ? "missing" : item.availability), locale);
@@ -139,5 +152,5 @@ const StevoraAdaptive = (() => {
     return '<div class="cards">'+items.map(item=>tile(item,states,locale,stateLabel,customIcon)).join("")+'</div>';
   }
 
-  return {API, valid, categories, rows, reading, render, physicalGroups, renderPhysical, icon, label};
+  return {API, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
 })();

@@ -74,3 +74,15 @@ test("normalizes measured power and energy without changing direction or inventi
   assert.equal(ui.reading(meter, {state: "unavailable"}, "state", "en", String), "Unavailable");
   assert.equal(ui.reading({...meter, unit: "%"}, {state: "57"}, "state", "en", String), "57 %");
 });
+
+test("energy history uses recorded timestamps and omits unavailable readings", () => {
+  const meter = {...item, unit: "Wh"};
+  const rows = ui.energyHistory(meter, [
+    {s: "1300", lu: 1800, a: {unit_of_measurement: "Wh"}},
+    {s: "unavailable", lu: 1900, a: {unit_of_measurement: "Wh"}},
+    {s: "0.9", lu: 1200, a: {unit_of_measurement: "kWh"}},
+    {s: "800", lu: 1600},
+  ], "en");
+  assert.deepEqual(rows.map(row => row.formatted), ["1.3 kWh", "0.9 kWh"]);
+  assert.deepEqual(rows.map(row => row.date.getTime()), [1800000, 1200000]);
+});
