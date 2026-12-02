@@ -268,7 +268,7 @@
   }
   async function subscribeAdaptive(ws) {
     const id=state.id;
-    const result=await tryCall({type:StevoraAdaptive.API+"/subscribe",schema_version:1},null);
+    const result=await tryCall({type:"stevora/os/v2/experience/subscribe",schema_version:2,language:locale},null);
     if(ws===state.ws)state.adaptiveSubscription=result?.revision ? id : null;
   }
   function scheduleSync(){

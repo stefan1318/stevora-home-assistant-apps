@@ -86,9 +86,29 @@ def subscribe(hass, connection, msg):
     entry = _prepare(hass, connection, msg)
     if entry is None:
         return
+    _subscribe(hass, connection, msg, entry, experience=False)
+
+
+@websocket_api.websocket_command({
+    "type": BOOTSTRAP_COMMAND + "/subscribe",
+    vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("language"): vol.In(("bg", "en")),
+})
+@callback
+def experience_subscribe(hass, connection, msg):
+    entry = _prepare(hass, connection, msg, SCHEMA_VERSION)
+    if entry is not None:
+        _subscribe(hass, connection, msg, entry, experience=True)
+
+
+def _subscribe(hass, connection, msg, entry, *, experience):
     language = msg.get("language")
-    initial = _catalog(hass, entry, connection.user, language)
-    revision = initial["revision"]
+
+    def snapshot_revision():
+        scoped = _catalog(hass, entry, connection.user, language)
+        return (build_experience(scoped) if experience else scoped)["revision"]
+
+    revision = snapshot_revision()
     timer = None
 
     @callback
@@ -97,9 +117,9 @@ def subscribe(hass, connection, msg):
         timer = None
         if entry not in hass.config_entries.async_entries(DOMAIN):
             return
-        current = _catalog(hass, entry, connection.user, language)
-        if current["revision"] != revision:
-            revision = current["revision"]
+        updated = snapshot_revision()
+        if updated != revision:
+            revision = updated
             connection.send_event(msg["id"], {"revision": revision})
 
     @callback
@@ -204,5 +224,5 @@ async def override(hass, connection, msg):
 
 
 def register(hass):
-    for command in (snapshot, experience_snapshot, subscribe, execute, override):
+    for command in (snapshot, experience_snapshot, subscribe, experience_subscribe, execute, override):
         websocket_api.async_register_command(hass, command)
