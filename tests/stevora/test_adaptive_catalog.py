@@ -30,6 +30,7 @@ class AdaptiveCatalogTests(unittest.TestCase):
         pkg.__path__ = [str(Path(__file__).resolve().parents[2] / "custom_components/stevora")]
         with patch.dict(sys.modules, {pkg.__name__: pkg}):
             cls.catalog = importlib.import_module(pkg.__name__ + ".adaptive_catalog")
+            cls.experience = importlib.import_module(pkg.__name__ + ".experience")
 
     def build(self, items, states=None, control=(), overrides=None, services=None, revision=None):
         lookup = (states or {}).get
@@ -76,6 +77,22 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(admin["devices"][0]["override"], overrides["device:a"])
         self.assertEqual(admin["management"]["configuration_revision"], 2)
 
+    def test_experience_navigation_uses_only_scoped_members_and_merges_systems(self):
+        meter = entity("sensor.meter", "meter", "grid", device_class="power")
+        solar = entity("sensor.solar", "solar", "inverter", device_class="energy")
+        private = entity("climate.private", "private", "private")
+        build = self.experience.build_experience
+        limited = build(self.build([meter, solar]))
+        self.assertEqual(limited["schema_version"], 2)
+        self.assertEqual(len(limited["navigation"]), 1)
+        self.assertEqual(limited["navigation"][0]["category"], "energy")
+        self.assertEqual(limited["navigation"][0]["labels"]["bg"], "Енергия")
+        self.assertEqual(limited["navigation"][0]["capability_ids"], ["registry:meter", "registry:solar"])
+        self.assertNotIn("private", json.dumps(limited))
+        self.assertNotIn("management", limited)
+        self.assertNotEqual(limited["revision"], build(self.build([meter, solar, private]))["revision"])
+        self.assertEqual(build(self.build([]))["navigation"], [])
+
     def test_device_manager_category_takes_precedence_without_changing_service_domain(self):
         lamp = entity("switch.lamp", "lamp", "relay", ("toggle",),
                       profile_category="lighting", icon="mdi:led-strip")
@@ -97,6 +114,18 @@ class AdaptiveCatalogTests(unittest.TestCase):
         action = permitted["capabilities"][0]["actions"][0]
         self.assertTrue(action["confirmation_required"])
         self.assertEqual(action["labels"], {"en": "Turn on", "bg": "Включи"})
+
+    def test_automation_actions_require_control_permission_and_registered_services(self):
+        item = entity("automation.schedule", "schedule", controls=("enable", "disable", "trigger"))
+        states = {"automation.schedule": state("automation.schedule")}
+        self.assertEqual(self.build([item], states)["capabilities"][0]["actions"], [])
+        authorized = self.build([item], states, ["automation.schedule"],
+                                services=lambda domain, service: domain == "automation" and service != "turn_off")
+        actions = authorized["capabilities"][0]["actions"]
+        self.assertEqual([(action["id"], action["service"]) for action in actions], [
+            ("enable", "automation.turn_on"), ("trigger", "automation.trigger"),
+        ])
+        self.assertTrue(all(action["confirmation_required"] for action in actions))
 
     def test_safe_metadata_and_typed_classification(self):
         camera = entity("camera.private", "cam")

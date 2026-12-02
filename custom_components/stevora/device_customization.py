@@ -17,6 +17,7 @@ ALLOWED_CONTROLS = {
     "cover": frozenset({"open", "close", "stop", "position", "tilt"}),
     "media_player": frozenset({"play_pause", "volume", "source"}),
     "lock": frozenset({"lock", "unlock"}),
+    "automation": frozenset({"enable", "disable", "trigger"}),
     "sensor": frozenset(),
     "binary_sensor": frozenset(),
 }

@@ -13,6 +13,7 @@ from .adaptive_catalog import LABELS, VERSION, build_catalog, metadata_signature
 from .admin_managers import require_admin
 from .const import DOMAIN
 from .discovery import build_manifest
+from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, build_experience
 from .localization import localized_manifest
 from .permissions import project_manifest_for_user
 
@@ -24,13 +25,13 @@ INVALIDATION_EVENTS = (
 )
 
 
-def _prepare(hass, connection, msg):
+def _prepare(hass, connection, msg, version=VERSION):
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return None
-    if msg.get("schema_version", VERSION) != VERSION:
-        connection.send_error(msg["id"], "unsupported_version", "Supported capability schema: 1")
+    if msg.get("schema_version", version) != version:
+        connection.send_error(msg["id"], "unsupported_version", f"Supported schema: {version}")
         return None
     return entries[0]
 
@@ -55,6 +56,24 @@ def snapshot(hass, connection, msg):
     entry = _prepare(hass, connection, msg)
     if entry is not None:
         connection.send_result(msg["id"], _catalog(hass, entry, connection.user, msg.get("language")))
+
+
+@websocket_api.websocket_command({
+    "type": BOOTSTRAP_COMMAND,
+    vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
+    vol.Optional("language"): vol.In(("bg", "en")),
+})
+@callback
+def experience_snapshot(hass, connection, msg):
+    entry = _prepare(hass, connection, msg, SCHEMA_VERSION)
+    if entry is None:
+        return
+    if msg.get("installation_id", entry.entry_id) != entry.entry_id:
+        connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    catalog = _catalog(hass, entry, connection.user, msg.get("language"))
+    connection.send_result(msg["id"], build_experience(catalog))
 
 
 @websocket_api.websocket_command({
@@ -185,5 +204,5 @@ async def override(hass, connection, msg):
 
 
 def register(hass):
-    for command in (snapshot, subscribe, execute, override):
+    for command in (snapshot, experience_snapshot, subscribe, execute, override):
         websocket_api.async_register_command(hass, command)

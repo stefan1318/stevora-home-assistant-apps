@@ -30,6 +30,8 @@ ACTION_LABELS = {
     "source": ("Source", "Източник"), "brightness": ("Brightness", "Яркост"),
     "percentage": ("Speed", "Скорост"), "position": ("Position", "Позиция"),
     "volume": ("Volume", "Сила на звука"), "temperature": ("Setpoint", "Зададена температура"),
+    "enable": ("Enable", "Включи"), "disable": ("Disable", "Изключи"),
+    "trigger": ("Run", "Изпълни"),
 }
 DOMAIN_CATEGORIES = {
     "climate": "climate", "water_heater": "climate", "light": "lighting",
@@ -114,9 +116,13 @@ def action_specs(domain, controls, attrs, has_service):
                 "id": action_id, "service": f"{domain}.{service}",
                 "parameters": parameters or {},
                 "labels": dict(zip(("en", "bg"), ACTION_LABELS[action_id])),
-                "confirmation_required": domain in {"switch", "cover", "climate"},
+                "confirmation_required": domain in {"switch", "cover", "climate", "automation"},
             })
 
+    if domain == "automation":
+        for operation, service in (("enable", "turn_on"), ("disable", "turn_off"), ("trigger", "trigger")):
+            if operation in controls:
+                add(operation, service)
     for control, services in NO_PARAMETER.get(domain, {}).items():
         if control in controls:
             for service in services:

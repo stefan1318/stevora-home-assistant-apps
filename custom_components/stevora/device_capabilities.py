@@ -93,6 +93,8 @@ def available_controls(entity_id, state=None, source_name=None):
             controls.add("volume")
         if has(2048) and seq("source_list"):
             controls.add("source")
+    elif domain == "automation":
+        controls.update(("enable", "disable", "trigger"))
     elif domain == "lock":
         # Lock/unlock are restricted to the native HA more-info dialog.
         controls = set()

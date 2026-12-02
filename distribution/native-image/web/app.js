@@ -389,7 +389,7 @@
         tryCall({type:"config/area_registry/list"},[]),
         tryCall({type:"config/entity_registry/list"},[]),
         tryCall({type:"config/device_registry/list"},[]),
-        tryCall({type:StevoraAdaptive.API,schema_version:1,language:locale},null),
+        tryCall({type:"stevora/os/v2/experience",schema_version:2,language:locale},null),
         tryCall({type:"get_config"},null),
       ]);
       const people=await tryCall({type:"stevora/os/v1/people"},[]);
@@ -405,7 +405,8 @@
       state.agent=agent||pipeline?.conversation_engine;state.pipeline=pipeline;state.people=Array.isArray(people)?people:[];
       state.stevoraManifest=manifest?.installation_id && Array.isArray(manifest.entities)?manifest:null;
       state.temperatureUnit=coreConfig?.unit_system?.temperature;
-      state.adaptiveCatalog=StevoraAdaptive.valid(adaptive,state.stevoraManifest?.installation_id)?adaptive:null;
+      state.adaptiveCatalog=adaptive?.schema_version===2 &&
+        StevoraAdaptive.valid(adaptive,state.stevoraManifest?.installation_id)?adaptive:null;
       const ids=new Set((state.adaptiveCatalog?.capabilities||[]).map(item=>item.entity_id));
       state.adaptiveStates=new Map((Array.isArray(entities)?entities:[])
         .filter(entity=>ids.has(entity.entity_id)).map(entity=>[entity.entity_id,entity]));
@@ -697,7 +698,14 @@
     const action=(s,label,disabled=false)=>'<button data-entity="'+esc(id)+'" data-service="'+s+'" '+(disabled?"disabled":"")+'>'+esc(label)+'</button>';
     let buttons="";
     if(domain==="scene" && controllable(e))buttons+=action("turn_on",t("activate"));
-    if(domain==="automation" && controllable(e))buttons+=action("trigger",t("trigger"));
+    if(domain==="automation" && state.connected){
+      const capability=state.adaptiveCatalog?.capabilities.find(item=>item.entity_id===id);
+      for(const operation of capability?.actions??[]){
+        if(operation.id!=="trigger" && operation.id!==(e.state==="on"?"disable":"enable"))continue;
+        buttons+='<button type="button" data-automation-action="'+esc(operation.id)+'" data-automation-entity="'+
+          esc(id)+'" '+(state.deviceCommands.has(id)?"disabled":"")+'>'+esc(operation.labels?.[locale]||operation.id)+'</button>';
+      }
+    }
     if(domain==="automation" && state.admin)
       buttons+='<button data-automation-edit="'+esc(id)+'">'+esc(tr("Редактирай","Edit"))+'</button>';
     const stateLabel=domain==="automation"&&["on","off"].includes(e.state)
@@ -738,7 +746,10 @@
     const available=count();
     const climates=state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e));
     const rooms=nativeRooms();
-    return hdr("STEVORA "+t("home"))+
+    const energy=StevoraAdaptive.categories(state.adaptiveCatalog).get("energy");
+    const energyShortcut=energy?'<div class="actions"><button type="button" data-view="system:energy">'+
+      esc(energy[locale]||tr("Енергия","Energy"))+'</button></div>':"";
+    return hdr("STEVORA "+t("home"))+energyShortcut+
     '<div class="metrics">'+stat(tr("Записи","Entities"),state.entities.length)+stat(tr("Достъпни записи","Available entities"),available)+
       stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
     '<section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
@@ -1158,10 +1169,25 @@
     const e=state.entities.find(x=>x.entity_id===id);
     if(!controllable(e))throw new Error("Forbidden by STEVORA Manifest or unavailable entity");
     const domain=id.split(".")[0];
-    if(action==="trigger"&&domain!=="automation")throw new Error("Invalid trigger");
-    if(action==="turn_on"&&domain!=="scene")throw new Error("Invalid activation");
+    if(action!=="turn_on"||domain!=="scene")throw new Error("Invalid activation");
     await call({type:"call_service",domain,service:action,target:{entity_id:id}});
     const entities=await call({type:"get_states"});state.entities=(entities||[]).filter(x=>deviceProfile(x.entity_id)&&!backlight(x));renderContent();
+  }
+  async function automationAction(entityId,actionId){
+    const capability=state.adaptiveCatalog?.capabilities.find(item=>item.entity_id===entityId);
+    const operation=capability?.actions?.find(item=>item.id===actionId);
+    const entity=state.readableAutomations.find(item=>item.entity_id===entityId);
+    if(!state.connected||!entity||!operation||state.deviceCommands.has(entityId))return;
+    if(!confirm((operation.labels?.[locale]||actionId)+" · "+info(entity)+"?"))return;
+    state.deviceCommands.add(entityId);
+    renderContent();
+    try{
+      await call({type:StevoraAdaptive.API+"/action",capability_id:capability.id,action_id:operation.id,confirmed:true});
+      await loadData();
+    }finally{
+      state.deviceCommands.delete(entityId);
+      renderContent();
+    }
   }
   async function addonAction(slugId,action){
     if(!state.admin||!slug(slugId))throw new Error(t("notAdmin"));
@@ -1466,6 +1492,12 @@
     if(view){setView(view);return}
     const area=btn.getAttribute("data-select-room");
     if(area){setView("devices");state.room=area;renderContent();return}
+    const automationOperation=btn.dataset.automationAction;
+    if(automationOperation){
+      try{await automationAction(btn.dataset.automationEntity,automationOperation)}
+      catch(e){notice(formatError(e),true)}
+      return;
+    }
     const entity=btn.getAttribute("data-entity");
     if(entity){
       btn.disabled=true;

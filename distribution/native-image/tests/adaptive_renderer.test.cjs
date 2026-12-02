@@ -53,3 +53,24 @@ test("consumes the shared v1 catalog", () => {
   assert.equal(meter.availability, "unavailable");
   assert.match(ui.render([meter],new Map(),"bg",String),/Електромер/);
 });
+
+test("uses supported server-authored v2 pages and ignores unknown templates", () => {
+  const snapshot = {...catalog, schema_version: 2, navigation: [
+    {template: "capability_grid", category: "metering", capability_ids: [item.id],
+      labels: {bg: "Измервания", en: "Metering"}},
+    {template: "future", category: "unknown", capability_ids: [item.id], labels: {en: "Unknown"}},
+  ]};
+  assert.equal(ui.valid(snapshot, "a"), true);
+  assert.equal(ui.valid(snapshot, "other-home"), false);
+  assert.deepEqual([...ui.categories(snapshot).keys()], ["metering"]);
+  assert.deepEqual(ui.rows(snapshot, "metering", "", "", "en"), [item]);
+  assert.deepEqual(ui.rows(snapshot, "energy", "", "", "en"), []);
+});
+
+test("normalizes measured power and energy without changing direction or inventing a value", () => {
+  const meter = {...item, classification: {category: "energy"}, unit: "W"};
+  assert.equal(ui.reading(meter, {state: "-750"}, "state", "en", String), "-0.75 kW");
+  assert.equal(ui.reading({...meter, unit: "Wh"}, {state: "1250"}, "state", "bg", String), "1,25 kWh");
+  assert.equal(ui.reading(meter, {state: "unavailable"}, "state", "en", String), "Unavailable");
+  assert.equal(ui.reading({...meter, unit: "%"}, {state: "57"}, "state", "en", String), "57 %");
+});

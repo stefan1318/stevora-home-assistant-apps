@@ -23,22 +23,32 @@ const StevoraAdaptive = (() => {
   const name = (item, locale) => item.names?.[locale] ?? item.entity_id;
 
   function valid(catalog, installationId) {
-    return catalog?.schema_version === 1 && typeof catalog.installation_id === "string"
+    const version = catalog?.schema_version;
+    return (version === 1 || (version === 2 && Array.isArray(catalog.navigation))) &&
+      typeof catalog.installation_id === "string"
       && catalog.installation_id.length > 0
       && (installationId == null || catalog.installation_id === installationId)
       && ["rooms","devices","systems","capabilities"].every(key => Array.isArray(catalog[key]));
   }
 
+  function categoryPages(catalog) {
+    if (catalog?.schema_version === 2) {
+      return catalog.navigation.filter(page => page?.template === "capability_grid" &&
+        typeof page.category === "string" && Array.isArray(page.capability_ids));
+    }
+    return catalog?.systems ?? [];
+  }
+
   function categories(catalog) {
     const result = new Map();
-    for (const system of catalog?.systems ?? []) {
+    for (const system of categoryPages(catalog)) {
       if (system.category !== "general" && system.capability_ids.length) result.set(system.category, system.labels);
     }
     return result;
   }
 
   function rows(catalog, category, area, query, locale) {
-    const selected = category ? new Set(catalog.systems.filter(system => system.category === category)
+    const selected = category ? new Set(categoryPages(catalog).filter(system => system.category === category)
       .flatMap(system => system.capability_ids)) : null;
     const needle = query.trim().toLocaleLowerCase(locale);
     return catalog.capabilities.filter(item => (!selected || selected.has(item.id))
@@ -87,11 +97,24 @@ const StevoraAdaptive = (() => {
     }).join("")+'</div>';
   }
 
+  function energyReading(item, snapshot, locale) {
+    const unit = snapshot.attributes?.unit_of_measurement ?? item.unit;
+    const conversion = {W: [0.001, "kW"], kW: [1, "kW"], Wh: [0.001, "kWh"], kWh: [1, "kWh"]};
+    const raw = snapshot.state;
+    const value = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
+    if (!Object.hasOwn(conversion, unit) || !Number.isFinite(value)) return null;
+    const [factor, label] = conversion[unit];
+    return new Intl.NumberFormat(locale, {maximumFractionDigits: 6}).format(value * factor) + " " + label;
+  }
+
   function reading(item, snapshot, key, locale, stateLabel) {
     if (!snapshot || ["unavailable","unknown"].includes(snapshot.state)) {
       return label(snapshot?.state || (item.availability === "available" ? "missing" : item.availability), locale);
     }
-    if (key === "state") return stateLabel(snapshot.state) + (item.unit ? " " + item.unit : "");
+    if (key === "state") {
+      const normalized = item.classification?.category === "energy" ? energyReading(item, snapshot, locale) : null;
+      return normalized ?? (stateLabel(snapshot.state) + (item.unit ? " " + item.unit : ""));
+    }
     const value = snapshot.attributes?.[key];
     return ["number","string","boolean"].includes(typeof value) ? String(value) : "—";
   }

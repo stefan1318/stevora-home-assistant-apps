@@ -81,10 +81,13 @@ with sync_playwright() as pw:
         },
       };
       window.memoryTest = {
-        async load(admin, bridge) {
+        async load(admin, bridge, canControl = false) {
           state.connected = true; state.login = true;
+          window.automationCalls = [];
           state.ws = {readyState:WebSocket.OPEN, send(raw) {
-            const {id,type,filename} = JSON.parse(raw);
+            const message = JSON.parse(raw);
+            const {id,type,filename} = message;
+            if(type === "stevora/os/v1/capabilities/action")window.automationCalls.push(message);
             const request = state.pending.get(id);
             clearTimeout(request.timer); state.pending.delete(id);
             if(type === "stevora_memory/health" && !bridge) return request.reject(Error("Unknown command"));
@@ -94,8 +97,10 @@ with sync_playwright() as pw:
                 files:["knowledge_base.md","memory_status.json"]},
               "stevora_memory/read": {content:filename === "knowledge_base.md" ? "<img src=x> Notes" : "Sync OK"},
               "stevora_memory/proposals": {proposals:[{title:"Test proposal",status:"pending_review"}]},
-              "stevora/os/v1/capabilities": {schema_version:1,installation_id:"test-home",
-                rooms:[],devices:[],systems:[],capabilities:[{entity_id:"automation.schedule",area_id:"unassigned"}]},
+              "stevora/os/v2/experience": {schema_version:2,installation_id:"test-home",navigation:[],
+                rooms:[],devices:[],systems:[],capabilities:[{id:"registry:schedule",entity_id:"automation.schedule",
+                  area_id:"__stevora_unassigned__",actions:canControl ?
+                    [{id:"disable",labels:{en:"Disable"}},{id:"trigger",labels:{en:"Run"}}]:[]}]},
               "get_states": [
                 {entity_id:"automation.schedule",state:"on",attributes:{
                   friendly_name:"Scheduled automation",last_triggered:"2026-11-29T12:00:00Z"}},
@@ -120,13 +125,25 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_be_visible()
     expect(memory_page.get_by_text("Excluded automation", exact=True)).to_have_count(0)
     expect(memory_page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
-    expect(memory_page.get_by_role("button", name="Trigger", exact=True)).to_have_count(0)
+    expect(memory_page.get_by_role("button", name="Run", exact=True)).to_have_count(0)
     memory_page.evaluate("memoryTest.load(true, true)")
     expect(memory).to_have_text("▤ Memory")
     memory_page.evaluate("memoryTest.automations()")
     expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_be_visible()
     expect(memory_page.get_by_role("button",name="Edit",exact=True)).to_be_visible()
-    expect(memory_page.get_by_role("button",name="Trigger",exact=True)).to_have_count(0)
+    expect(memory_page.get_by_role("button",name="Run",exact=True)).to_have_count(0)
+    memory_page.evaluate("memoryTest.load(false, true, true)")
+    memory_page.evaluate("memoryTest.automations()")
+    run_button = memory_page.get_by_role("button", name="Run", exact=True)
+    expect(run_button).to_be_visible()
+    expect(memory_page.get_by_role("button", name="Disable", exact=True)).to_be_visible()
+    run_button.click()
+    assert memory_page.evaluate("automationCalls.length") == 0
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    run_button.click()
+    assert memory_page.evaluate("automationCalls.map(({capability_id,action_id,confirmed}) => "
+                                "[capability_id,action_id,confirmed])") == [["registry:schedule", "trigger", True]]
+    memory_page.evaluate("memoryTest.load(true, true)")
     memory_page.evaluate("memoryTest.view()")
     memory_page.get_by_text("Sync status", exact=True).click()
     expect(memory_page.get_by_text("Sync OK")).to_be_visible()
