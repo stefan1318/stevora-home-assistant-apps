@@ -8,14 +8,22 @@ import zlib
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 
 
-def project_manifest_for_user(manifest: dict, user) -> dict:
+def project_manifest_for_user(manifest: dict, user, *, panel=None) -> dict:
     """Return a fresh, permission-scoped manifest without mutating the source."""
     is_admin = bool(user.is_admin)
+    allowed_rooms = None
+    if panel is not None:
+        allowed_rooms = set(panel["allowed_room_ids"]) if (
+            panel["status"] == "approved" and user.is_active and not (is_admin or user.system_generated)
+        ) else set()
+        is_admin = False
     visible = {
         item["entity_id"]
         for item in manifest["entities"]
         if (is_admin or user.permissions.check_entity(item["entity_id"], POLICY_READ))
         and (is_admin or not item.get("user_ids") or user.id in item["user_ids"])
+        and (allowed_rooms is None or (item["area_id"] in allowed_rooms
+             and item["entity_id"].partition(".")[0] not in {"person", "device_tracker", "zone"}))
     }
     controllable = sorted(
         entity_id
@@ -46,7 +54,9 @@ def project_manifest_for_user(manifest: dict, user) -> dict:
     }
     capabilities = {
         **{domain: bool(values) for domain, values in domain_mappings.items()},
-        "voice": bool(manifest["capabilities"].get("voice", False)),
+        "voice": bool(manifest["capabilities"].get("voice", False)) and (
+            panel is None or bool(allowed_rooms and panel["voice"])
+        ),
     }
     projected = {
         **manifest,
@@ -57,6 +67,9 @@ def project_manifest_for_user(manifest: dict, user) -> dict:
         "capabilities": capabilities,
         "controllable_entities": controllable,
     }
+    if panel is not None:
+        projected["account_role"] = "panels"
+        projected["preferred_language"] = panel["language"]
     # Prevent clients from conflating different users' manifest revisions.
     scope = {
         "source_revision": manifest["revision"],
@@ -65,6 +78,8 @@ def project_manifest_for_user(manifest: dict, user) -> dict:
         "domain_mappings": domain_mappings,
         "controllable_entities": controllable,
     }
+    if panel is not None:
+        scope["panel_revision"] = panel["config_revision"]
     projected["revision"] = zlib.crc32(
         json.dumps(scope, sort_keys=True).encode("utf-8")
     )

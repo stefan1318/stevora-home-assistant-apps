@@ -11,6 +11,7 @@ from .discovery import build_manifest
 from .home_hub import DEFAULT_DOMAINS, HUB_VERSION
 from .modules import describe_modules
 from .permissions import project_manifest_for_user
+from .panel_registry import panel_for_user
 
 
 def _resolve(hass, connection, msg):
@@ -28,7 +29,9 @@ def _resolve(hass, connection, msg):
 
 
 def _visible(hass, entry, user):
-    manifest = project_manifest_for_user(build_manifest(hass, entry), user)
+    panel = panel_for_user(hass, entry, user)
+    manifest = project_manifest_for_user(build_manifest(hass, entry), user,
+                                         panel=panel)
     return manifest, {entity["entity_id"] for entity in manifest["entities"]}
 
 
@@ -93,6 +96,12 @@ async def hub_scenes(hass, connection, msg):
     if hub is None:
         return
     user = connection.user
+    panel = panel_for_user(hass, entry, user)
+    if panel is not None:
+        connection.send_result(msg["id"], {
+            "installation_id": entry.entry_id, "items": [], "execution": "experience",
+        })
+        return
     result = []
     for entity in hass.states.async_all():
         domain = entity.entity_id.split(".", 1)[0]

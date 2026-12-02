@@ -16,6 +16,8 @@ from .localization import localized_manifest
 from .modules import panel_requested, home_hub_requested
 from .home_hub import HomeHub
 from .hub_api import register as register_hub_commands
+from .panel_registry import panel_for_user
+from .wall_panels import register as register_wall_panels
 
 _LOGGER = logging.getLogger(__name__)
 from .admin_managers import AdminManagers
@@ -34,7 +36,8 @@ async def send_manifest(hass, connection, msg):
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return
     manifest = build_manifest(hass, entries[0])
-    scoped = project_manifest_for_user(manifest, connection.user)
+    panel = panel_for_user(hass, entries[0], connection.user)
+    scoped = project_manifest_for_user(manifest, connection.user, panel=panel)
     connection.send_result(msg["id"], localized_manifest(scoped, msg.get("language") or scoped.get("preferred_language", "en")))
 
 @websocket_api.websocket_command({"type": "stevora/os/v1/manifest", vol.Optional("language"): vol.In(("bg", "en"))})
@@ -51,6 +54,10 @@ async def websocket_people(hass, connection, msg):
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.helpers import entity_registry as er
 
+    if any(panel_for_user(hass, entry, connection.user) is not None
+           for entry in hass.config_entries.async_entries(DOMAIN)):
+        connection.send_result(msg["id"], [])
+        return
     allowed = lambda entity_id: connection.user.permissions.check_entity(entity_id, POLICY_READ)
     registry = er.async_get(hass)
     registrations = {entry.entry_id: entry.data.get("user_id") for entry in hass.config_entries.async_entries("mobile_app")}
@@ -105,7 +112,9 @@ async def websocket_panel_generate(hass, connection, msg):
     if not entries:
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return
-    manifest = project_manifest_for_user(build_manifest(hass, entries[0]), connection.user)
+    panel = panel_for_user(hass, entries[0], connection.user)
+    manifest = project_manifest_for_user(build_manifest(hass, entries[0]), connection.user,
+                                         panel=panel)
     connection.send_result(msg["id"], generate_panel(localized_manifest(manifest, msg.get("language") or manifest.get("preferred_language", "en"))))
 
 
@@ -142,6 +151,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     register_admin_commands(hass)
     register_adaptive_commands(hass)
     register_hub_commands(hass)
+    register_wall_panels(hass)
     manager = AdminManagers(hass)
     await manager.load()
     hass.data.setdefault(DOMAIN, {})["_admin_managers"] = manager

@@ -143,6 +143,55 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
       await call({type:"stevora/admin/assistants/update",expected_revision:s.revision,default_pipeline:v.default||null,user_pipelines});await refresh();
     });
   }
+  async function wallPanels(){
+    const manifest=await call({type:"stevora/os/v1/manifest"});
+    if(!manifest?.installation_id)throw Error(l("Няма активна инсталация.","No active installation."));
+    const request={schema_version:2,installation_id:manifest.installation_id};
+    const s=await call({type:"stevora/os/v2/panel/list",...request});
+    const states={pending:l("Чака одобрение","Awaiting approval"),approved:l("Одобрен","Approved"),revoked:l("Достъпът е отнет","Revoked")};
+    const title=l("Стенни панели","Wall Panel Manager");
+    if(!s.panels.length){
+      showResult(title,l("Няма заявки за стенни панели.","No wall panel enrollment requests."));
+      return;
+    }
+    const choices=s.panels.map(panel=>[panel.panel_id,[panel.name,panel.account_name,states[panel.status]].filter(Boolean).join(" · ")]);
+    editor(title,[pick("panel",l("Панел","Panel"),choices,choices[0][0])],({panel})=>{
+      const selected=s.panels.find(item=>item.panel_id===panel);
+      if(!selected)return;
+      const rooms=entries(s.rooms);
+      const flagOptions=[["approved",l("Одобри или промени","Approve or update")],["revoked",l("Отнеми достъпа","Revoke access")],
+        ["reset",l("Разреши повторна регистрация","Allow re-enrollment")]];
+      const seen=selected.last_seen?new Date(selected.last_seen).toLocaleString(currentLanguage()):l("Няма вход","Never connected");
+      editor([selected.name,states[selected.status],seen].join(" · "),[
+        pick("status",l("Действие","Action"),flagOptions,selected.status==="revoked"?"revoked":"approved"),
+        pick("room_id",l("Основно помещение","Assigned room"),[["",l("Избери помещение","Choose a room")],...rooms],selected.room_id||""),
+        ...rooms.map(([id,name])=>field("room:"+id,l("Разреши ","Allow ")+name,selected.allowed_room_ids.includes(id),"checkbox")),
+        pick("language",l("Език","Language"),[["bg","Български"],["en","English"]],selected.language),
+        pick("orientation",l("Ориентация","Orientation"),[
+          ["auto",l("Автоматична","Automatic")],["portrait",l("Портретна","Portrait")],["landscape",l("Пейзажна","Landscape")]
+        ],selected.orientation),
+        field("kiosk",l("Киоск","Kiosk"),selected.kiosk,"checkbox"),
+        field("proximity",l("Сензор за близост","Proximity sensor"),selected.proximity,"checkbox"),
+        field("voice",l("Гласов сателит","Voice satellite"),selected.voice,"checkbox"),
+        pick("pipeline_id",l("Гласов асистент","Assist pipeline"),[["",l("Избери асистент","Choose a pipeline")],...entries(s.pipelines)],selected.pipeline_id||"")
+      ],async v=>{
+        const update={panel_id:panel,expected_revision:selected.config_revision,status:v.status};
+        if(v.status==="approved"){
+          if(!selected.account_active)throw Error(l("Акаунтът на панела е неактивен.","The panel account is inactive."));
+          if(!v.room_id)throw Error(l("Избери основно помещение.","Choose an assigned room."));
+          Object.assign(update,{room_id:v.room_id,allowed_room_ids:rooms.filter(([id])=>v["room:"+id]).map(([id])=>id),
+            language:v.language,orientation:v.orientation,kiosk:v.kiosk,proximity:v.proximity,voice:v.voice,
+            pipeline_id:v.pipeline_id||null});
+        }else {
+          const message=v.status==="reset"?l("Разреши повторна регистрация за ","Allow re-enrollment for "):
+            l("Отнемане на достъпа до ","Revoke access for ");
+          if(!confirm(message+selected.name+"?"))return false;
+        }
+        await call({type:"stevora/os/v2/panel/configure",...request,...update});
+        await refresh();
+      });
+    },l("Отвори","Open"));
+  }
   async function general(){
     const c=await call({type:"get_config"});
     const specs=[
@@ -261,7 +310,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
           l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
     }finally{hostOperation=false;}
   }
-  const actions={rooms,devices,localizedDevices,visibility,assist,general,network,profile,password,issueToken,revokeToken,accounts,
+  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,
     check:async()=>{
       const s=await rest("/api/config/core/check_config","POST");
       showResult(l("Проверка на конфигурацията","Configuration check"),

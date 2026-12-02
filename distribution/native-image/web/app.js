@@ -935,6 +935,7 @@
       Object.entries(data||{}).filter(([key,val])=>["version","version_latest","update_available","state","healthy","supported","operating_system","hostname","arch","disk_total","disk_used","memory_total","memory_usage","boot","channel","supervisor","status"].includes(key)).map(([key,val])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(typeof val==="object"?JSON.stringify(val):val)+'</dd></div>').join("")+'</dl></article>').join("");
     return hdr(t("system"))+'<section class="panel"><h2>'+esc(tr("Настройки на дома","Home settings"))+'</h2>'+nativeDeviceManagement()+'</section><section class="panel"><div class="actions">'+
        managementButton("general","Дом и регион","Home & region")+managementButton("network","Мрежа","Network")+
+       managementButton("wallPanels","Стенни панели","Wall Panel Manager")+
        managementButton("check","Провери конфигурацията","Check configuration")+managementButton("coreRestart","Рестартирай Core","Restart Core")+
        managementButton("coreUpdate","Обнови Core","Update Core")+managementButton("supervisorUpdate","Обнови Supervisor","Update Supervisor")+
        managementButton("reboot","Рестарт на хоста","Reboot host")+managementButton("shutdown","Изключи хоста","Shut down host")+

@@ -17,6 +17,7 @@ from .discovery import build_manifest
 from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, build_experience
 from .localization import localized_manifest
 from .permissions import project_manifest_for_user
+from .panel_registry import panel_for_user
 
 _LOGGER = logging.getLogger(__name__)
 API = "stevora/os/v1/capabilities"
@@ -40,6 +41,7 @@ def _prepare(hass, connection, msg, version=VERSION):
 def _catalog(hass, entry, user, language=None, *, experience=False):
     scoped = project_manifest_for_user(
         build_manifest(hass, entry, adaptive=True, advanced_children=experience), user,
+        panel=panel_for_user(hass, entry, user),
     )
     language = language or scoped["preferred_language"]
     manager = hass.data[DOMAIN]["_admin_managers"]
@@ -162,6 +164,9 @@ async def execute(hass, connection, msg):
     entry = _prepare(hass, connection, msg)
     if entry is None:
         return
+    if panel_for_user(hass, entry, connection.user) is not None:
+        connection.send_error(msg["id"], "panel_session_required", "Panels require an approved v2 session")
+        return
     await _execute(hass, connection, msg, entry)
 
 
@@ -170,6 +175,7 @@ async def execute(hass, connection, msg):
     vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
     vol.Required("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
     vol.Required("request_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
+    vol.Optional("panel_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
     vol.Required("capability_id"): str,
     vol.Required("action_id"): str,
     vol.Optional("parameters", default=dict): dict,
@@ -182,6 +188,10 @@ async def experience_execute(hass, connection, msg):
         return
     if msg["installation_id"] != entry.entry_id:
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    panel = panel_for_user(hass, entry, connection.user)
+    if panel is not None and (panel["status"] != "approved" or panel["panel_id"] != msg.get("panel_id")):
+        connection.send_error(msg["id"], "panel_session_required", "An approved panel session is required")
         return
     await _execute(hass, connection, msg, entry, request_id=msg["request_id"])
 

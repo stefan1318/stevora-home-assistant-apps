@@ -20,13 +20,14 @@ class AdminManagers:
         self._hass = hass
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.lock = asyncio.Lock()
-        self.data = {"revision": 1, "visibility": {}, "room_aliases": {}, "room_order": [], "entity_aliases": {}, "device_profiles": {}, "capability_overrides": {}, "translations": {"rooms": {}, "entities": {}}, "assistants": {"default_pipeline": None, "user_pipelines": {}}}
+        self.data = {"revision": 1, "wall_panels": {}, "visibility": {}, "room_aliases": {}, "room_order": [], "entity_aliases": {}, "device_profiles": {}, "capability_overrides": {}, "translations": {"rooms": {}, "entities": {}}, "assistants": {"default_pipeline": None, "user_pipelines": {}}}
 
     async def load(self):
         saved = await self._store.async_load()
         if isinstance(saved, dict):
             self.data.update({
                 "revision": saved.get("revision", 1),
+                "wall_panels": saved.get("wall_panels", {}),
                 "visibility": saved.get("visibility", {}),
                 "room_aliases": saved.get("room_aliases", {}),
                 "room_order": saved.get("room_order", []),

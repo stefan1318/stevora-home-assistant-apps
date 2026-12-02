@@ -26,7 +26,7 @@ class ContractTests(unittest.TestCase):
     def test_websocket_filters_by_user_permissions(self):
         code = (COMP / "__init__.py").read_text()
         permissions = (COMP / "permissions.py").read_text()
-        self.assertIn("project_manifest_for_user(manifest, connection.user)", code)
+        self.assertIn("project_manifest_for_user(manifest, connection.user, panel=panel)", code)
         self.assertIn("stevora/manifest", code)
         self.assertIn("POLICY_READ", permissions)
         self.assertIn("POLICY_CONTROL", permissions)

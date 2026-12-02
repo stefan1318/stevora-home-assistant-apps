@@ -80,7 +80,7 @@ class HubApiTests(unittest.TestCase):
             "stevora_hub_api_pkg.modules": mod("stevora_hub_api_pkg.modules",
                 describe_modules=lambda hass, entry: {"home_hub": {"status": "active"}}),
             "stevora_hub_api_pkg.permissions": mod("stevora_hub_api_pkg.permissions",
-                project_manifest_for_user=lambda manifest, user: {
+                project_manifest_for_user=lambda manifest, user, **kwargs: {
                     **manifest, "entities": [x for x in manifest["entities"]
                         if user.is_admin or user.permissions.check_entity(x["entity_id"], "read")]}),
             "homeassistant": mod("homeassistant"),

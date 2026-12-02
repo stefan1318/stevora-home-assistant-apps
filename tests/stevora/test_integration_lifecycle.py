@@ -67,9 +67,10 @@ class IntegrationLifecycleTests(unittest.TestCase):
                 self.active = False
         home_hub.HomeHub = FakeHub
         discovery = types.ModuleType("stevora_lifecycle_pkg.discovery")
+        discovery.UNASSIGNED_ROOM = "__stevora_unassigned__"
         discovery.build_manifest = lambda hass, entry: {"installation_id": entry.entry_id}
         permissions = types.ModuleType("stevora_lifecycle_pkg.permissions")
-        permissions.project_manifest_for_user = lambda manifest, user: {
+        permissions.project_manifest_for_user = lambda manifest, user, **kwargs: {
             **manifest, "role": "admin" if user.is_admin else "regular"
         }
 
@@ -119,6 +120,7 @@ class IntegrationLifecycleTests(unittest.TestCase):
             permissions.__name__: permissions,
             "homeassistant": types.ModuleType("homeassistant"),
             "homeassistant.core": core,
+            "homeassistant.auth.permissions.const": types.SimpleNamespace(POLICY_READ="read"),
             "homeassistant.exceptions": exceptions,
             "homeassistant.config_entries": entries,
             "homeassistant.components": components,
