@@ -1094,6 +1094,28 @@
         esc(item.names?.[locale]||item.entity_id)+'</button>').join("")+'</div></details>';
   }
   async function showEnergyHistory(id){
+  function energyHistoryPlot(readings){
+    if(readings.length<2)return null;
+    const chart=document.createElement("canvas");
+    chart.width=720;chart.height=180;
+    chart.style.width="100%";chart.style.height="auto";
+    chart.setAttribute("aria-hidden","true"); // The recorded values follow as text.
+    const ctx=chart.getContext("2d");
+    if(!ctx)return null;
+    const chronological=readings.slice().reverse();
+    const start=chronological[0].date,end=chronological.at(-1).date;
+    const max=Math.max(...readings.map(item=>item.value));
+    const min=Math.min(...readings.map(item=>item.value));
+    const margin=10,dx=end-start||1,dy=max-min||1;
+    ctx.strokeStyle="#76cefa";ctx.lineWidth=3;ctx.beginPath();
+    chronological.forEach(({date,value},index)=>{
+      const x=margin+(date-start)/dx*(chart.width-2*margin);
+      const y=max===min?chart.height/2:chart.height-margin-(value-min)/dy*(chart.height-2*margin);
+      if(index===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    return chart;
+  }
     const socket=state.ws,installation=state.adaptiveCatalog?.installation_id;
     const find=()=>state.adaptiveCatalog?.capabilities.find(item=>item.id===id &&
       item.classification?.category==="energy" && !isTechnicalCapability(item));
@@ -1110,7 +1132,8 @@
     const format=new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"short"});
     showTextModal(item.names?.[locale]||item.entity_id,readings.length?
       readings.map(({date,formatted})=>format.format(date)+" · "+formatted).join("\n"):
-      tr("Няма записани измервания за последните 24 часа.","No readings recorded in the last 24 hours."));
+      tr("Няма записани измервания за последните 24 часа.","No readings recorded in the last 24 hours."),
+      energyHistoryPlot(readings));
   }
   function renderAdaptive(){
     const catalog=state.adaptiveCatalog;
@@ -1314,13 +1337,15 @@
     await supervisor(kind,"POST",action==="uninstall"?{remove_config:false}:{});
     await loadAdmin("apps");renderContent();
   }
-  function showTextModal(title,text){
+  function showTextModal(title,text,figure=null){
     const dialog=document.createElement("dialog");
     dialog.className="details-dialog";
     const heading=document.createElement("h2");heading.textContent=title;
     const pre=document.createElement("pre");pre.textContent=text;
     const close=document.createElement("button");close.textContent=tr("Затвори","Close");close.addEventListener("click",()=>dialog.close());
-    dialog.append(heading,pre,close);
+    dialog.append(heading);
+    if(figure)dialog.append(figure);
+    dialog.append(pre,close);
     dialog.addEventListener("close",()=>dialog.remove());
     document.body.append(dialog);dialog.showModal();
   }

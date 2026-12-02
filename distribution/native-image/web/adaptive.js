@@ -97,26 +97,31 @@ const StevoraAdaptive = (() => {
     }).join("")+'</div>';
   }
 
+  const energyUnits = {W: [0.001, "kW"], kW: [1, "kW"], Wh: [0.001, "kWh"], kWh: [1, "kWh"]};
   function energyReading(item, snapshot, locale) {
     const unit = snapshot.attributes?.unit_of_measurement ?? item.unit;
-    const conversion = {W: [0.001, "kW"], kW: [1, "kW"], Wh: [0.001, "kWh"], kWh: [1, "kWh"]};
     const raw = snapshot.state;
     const value = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
-    if (!Object.hasOwn(conversion, unit) || !Number.isFinite(value)) return null;
-    const [factor, label] = conversion[unit];
-    return new Intl.NumberFormat(locale, {maximumFractionDigits: 6}).format(value * factor) + " " + label;
+    if (!Object.hasOwn(energyUnits, unit) || !Number.isFinite(value)) return null;
+    const [factor, label] = energyUnits[unit];
+    const normalized = value * factor;
+    return {
+      value: normalized, unit: label,
+      formatted: new Intl.NumberFormat(locale, {maximumFractionDigits: 6}).format(normalized) + " " + label,
+    };
   }
 
   function energyHistory(item, rows, locale) {
-    if (!Array.isArray(rows)) return [];
+    if (!Array.isArray(rows) || !Object.hasOwn(energyUnits, item.unit)) return [];
     return rows.flatMap(row => {
       const value = row?.s ?? row?.state;
       const timestamp = row?.lu ?? row?.last_updated;
       const attributes = row?.a ?? row?.attributes;
       if (timestamp == null || !attributes?.unit_of_measurement) return [];
       const date = new Date(typeof timestamp === "number" ? timestamp * 1000 : timestamp);
-      const formatted = energyReading(item, {state: value, attributes}, locale);
-      return formatted && Number.isFinite(date.getTime()) ? [{date, formatted}] : [];
+      const measurement = energyReading(item, {state: value, attributes}, locale);
+      return measurement?.unit === energyUnits[item.unit][1] && Number.isFinite(date.getTime())
+        ? [{date, ...measurement}] : [];
     }).sort((left, right) => right.date - left.date).slice(0, 20);
   }
 
@@ -126,7 +131,7 @@ const StevoraAdaptive = (() => {
     }
     if (key === "state") {
       const normalized = item.classification?.category === "energy" ? energyReading(item, snapshot, locale) : null;
-      return normalized ?? (stateLabel(snapshot.state) + (item.unit ? " " + item.unit : ""));
+      return normalized?.formatted ?? (stateLabel(snapshot.state) + (item.unit ? " " + item.unit : ""));
     }
     const value = snapshot.attributes?.[key];
     return ["number","string","boolean"].includes(typeof value) ? String(value) : "—";
