@@ -72,7 +72,7 @@
     store:[],appErrors:{},backups:[],system:{},userList:[],messages:[],installations:{},
     room:"",filter:"",busy:false,error:"",lastError:"",selectedApp:"",stevoraManifest:null,
     temperatureUnit:null,deviceCommands:new Set(),adaptiveCatalog:null,adaptiveStates:new Map(),adaptiveSubscription:null,
-    memoryHealth:null,memoryData:null,readableAutomations:[],updateError:"",backupError:"",
+    memoryHealth:null,memoryData:null,readableAutomations:[],updateError:"",updateFetchedAt:null,backupError:"",
   };
   const backlight = e => /back[ _-]?light|подсвет/i.test([e.entity_id,e.name,e.attributes?.friendly_name,e.original_name].join(" "));
   const isAllowed = e => !!e && !backlight(e) &&
@@ -105,7 +105,7 @@
     for(const pending of state.pending.values())pending.reject(new Error("Session ended"));
     state.pending.clear();
     state.people=[];state.presenceError=false;mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
-    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
+    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.updateFetchedAt=null;state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
@@ -442,6 +442,8 @@
         state.memoryData=null;
         if(state.view==="memory")state.view="home";
       }
+      const locationView=requestedView();
+      if(location.hash.startsWith("#view=")&&viewAvailable(locationView))state.view=locationView;
       if(state.admin)await loadAdmin(state.view);
       renderContent();
       document.dispatchEvent(new Event("stevora-device-update"));
@@ -867,7 +869,7 @@
     const socket=state.ws;
     try{
       const data=await updateRequest().then(response=>response.json());
-      if(socket===state.ws){state.updateInfo=data;state.updateError="";}
+      if(socket===state.ws){state.updateInfo=data;state.updateError="";state.updateFetchedAt=Date.now();}
     } catch(error){
       if(socket===state.ws)state.updateError=formatError(error);
     }
@@ -875,7 +877,8 @@
   function osStatus(info){
     const busy=["checking","downloading","verifying"].includes(info?.phase);
     const install=info?.status && info.status!=="idle";
-    const status=info?updateLabel(install?info.status:info.phase||"idle"):tr("Състоянието е недостъпно","Update status unavailable");
+    const status=info?updateLabel(install?info.status:info.phase||"idle"):state.updateError?
+      tr("Състоянието е недостъпно","Update status unavailable"):tr("Зареждане на състоянието…","Loading update status…");
     const diagnostic=info?.diagnostic || (info && !info.publisher_configured?"publisher_missing":"");
     const percentage=info?.total_bytes>0?Math.min(100,Math.floor(info.downloaded_bytes*100/info.total_bytes)):null;
     const history=Array.isArray(info?.history)?info.history.slice().reverse():[];
@@ -885,7 +888,7 @@
       (info?.target?'<div><dt>'+esc(tr("Платформа","Target"))+'</dt><dd>'+esc(info.target)+'</dd></div>':"")+
       '<div><dt>'+esc(tr("Последна успешна проверка","Last successful check"))+'</dt><dd>'+esc(updateDate(info?.last_check))+'</dd></div>'+
       '</dl><button type="button" data-update-check '+(!info?.channel||busy||state.updateError?'disabled':'')+'>'+esc(tr("Провери сега","Check now"))+'</button></div>'+
-      (state.updateError?'<p role="status">'+esc((info?tr("Последни известни данни. ","Showing last known data. "):"")+
+      (state.updateError?'<p role="status">'+esc((info&&state.updateFetchedAt?tr("Данни към ","Data as of ")+updateDate(state.updateFetchedAt)+" · ":"")+
         state.updateError)+'</p><button data-update-retry>'+esc(tr("Повтори зареждането","Retry loading"))+'</button>':"")+
       '<p role="status">'+esc(status+(info?.candidate?" · "+updateVersion(info.candidate):""))+'</p>'+
       (percentage!==null?'<div class="update-progress"><progress max="100" value="'+percentage+'" aria-label="'+esc(tr("Изтегляне","Download"))+'"></progress><span>'+percentage+'%</span></div>':'')+
@@ -1209,16 +1212,32 @@
       mapCanvas.addEventListener("pointercancel",()=>{drag=null;});
     }
   }
-  function setView(view){
-    if(view==="memory"&&(!state.admin||!state.connected||!state.memoryHealth))return;
-    const allowed=["updates","people","home","rooms","devices","lighting","climate","scenes","automations","integrations","apps","system","backups","users","assist","memory"];
-    if(!allowed.includes(view) && !(view.startsWith("system:")
-        && StevoraAdaptive.categories(state.adaptiveCatalog).has(view.slice(7))))return;
+  const requestedView=()=>new URLSearchParams(location.hash.slice(1)).get("view")||"home";
+  function viewAvailable(view){
+    if(view==="memory")return Boolean(state.admin&&state.connected&&state.memoryHealth);
+    const allowed=["updates","people","home","rooms","devices","lighting","climate","scenes","automations","integrations","apps","system","backups","users","assist"];
+    return allowed.includes(view) || (view.startsWith("system:") &&
+      StevoraAdaptive.categories(state.adaptiveCatalog).has(view.slice(7)));
+  }
+  function mobileMenu(open,restoreFocus=false){
+    const sidebar=q("#sidebar"),menu=q("#menu-toggle");
+    sidebar?.classList.toggle("mobile-open",open);
+    menu?.setAttribute("aria-expanded",String(open));
+    if(open)(sidebar?.querySelector("button[aria-current=page]:not([hidden])")||
+      sidebar?.querySelector("button:not([hidden])"))?.focus();
+    if(restoreFocus)menu?.focus();
+  }
+  function setView(view,{fromHistory=false}={}){
+    if(!viewAvailable(view))return;
+    if(!fromHistory&&requestedView()!==view)
+      history.pushState({},"",view==="home"?location.pathname:"#view="+encodeURIComponent(view));
     if(state.view==="assist"&&view!=="assist")state.voice?.end();
     state.view=view;if(view==="people")refreshPeople();state.filter="";state.room="";
-    q("#sidebar").classList.remove("mobile-open");
+    const drawerOpen=q("#sidebar")?.classList.contains("mobile-open");
+    mobileMenu(false);
     renderContent();
     if(["integrations","apps","system","updates","backups","users","memory"].includes(view)&&state.admin){
+    if(drawerOpen)q("#screen")?.focus();
       notice(t("connecting"));
       loadAdmin(view).then(()=>{notice("");renderContent()}).catch(e=>notice(formatError(e),true));
     }
@@ -1528,6 +1547,18 @@
     state.messages=state.messages.slice(-24);renderContent();
   }
   document.addEventListener("click",async ev=>{
+  window.addEventListener("popstate",()=>{
+    if(state.connected&&!state.login){
+      const view=requestedView();
+      setView(viewAvailable(view)?view:"home",{fromHistory:true});
+    }
+  });
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&q("#sidebar")?.classList.contains("mobile-open")){
+      event.preventDefault();
+      mobileMenu(false,true);
+    }
+  });
     const btn=ev.target.closest("button");
     const card=ev.target.closest("[data-detail]");
     if(card&&(!btn||btn===card||btn.hasAttribute("data-open-detail"))){try{await deviceDetails(card.dataset.detail);}catch(e){notice(formatError(e),true);}return;}
@@ -1560,7 +1591,7 @@
       locale=locale==="bg"?"en":"bg";sessionStorage.setItem("stevora.lang",locale);
       if(document.body.classList.contains("setup-mode")){nav();await setup.run();}else if(state.connected)await loadData();else renderContent();return;
     }
-    if(btn.id==="menu-toggle"){q("#sidebar").classList.toggle("mobile-open");return}
+    if(btn.id==="menu-toggle"){mobileMenu(!q("#sidebar")?.classList.contains("mobile-open"),q("#sidebar")?.classList.contains("mobile-open"));return}
     if(btn.id==="refresh"){if(state.connected)await loadData();return}
     const view=btn.getAttribute("data-view");
     if(view){setView(view);return}
