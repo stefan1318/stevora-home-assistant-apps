@@ -134,6 +134,22 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertNotIn("registry:zone-1", json.dumps(limited))
         self.assertNotIn("registry:free", json.dumps(limited))
 
+    def test_backlight_is_a_confirmed_child_of_a_readable_physical_device(self):
+        relay = entity("switch.relay", "relay", "fixture", controls=("toggle",))
+        light = entity("light.backlight", "child", "fixture", controls=("toggle",),
+                       advanced_child="backlight", entity_category="config")
+        states = {"light.backlight": state("light.backlight")}
+        catalog = self.build([relay, light], states, ["light.backlight"])
+        child = next(item for item in catalog["capabilities"] if item.get("advanced_child"))
+        self.assertEqual(child["device_id"], "device:fixture")
+        self.assertEqual({action["id"] for action in child["actions"]}, {"turn_on", "turn_off"})
+        self.assertTrue(all(action["confirmation_required"] for action in child["actions"]))
+        self.assertNotIn(child["id"], self.experience.build_experience(catalog)["navigation"][0]["capability_ids"])
+        restricted = self.build([relay, light], states)
+        self.assertEqual(restricted["capabilities"][1]["actions"], [])
+        self.assertEqual(self.build([light], states, ["light.backlight"])["capabilities"], [])
+        self.assertEqual(len(self.build([{**relay, "area_id": "different"}, light], states)["capabilities"]), 1)
+
     def test_device_manager_category_takes_precedence_without_changing_service_domain(self):
         lamp = entity("switch.lamp", "lamp", "relay", ("toggle",),
                       profile_category="lighting", icon="mdi:led-strip")

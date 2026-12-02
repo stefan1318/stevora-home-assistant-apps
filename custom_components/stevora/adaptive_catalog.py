@@ -173,7 +173,12 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
     """Derive every device, system and action from the caller's visible entities."""
     controllable = set(scoped["controllable_entities"])
     capabilities, grouped = [], defaultdict(list)
+    primary_devices = {(item["device_id"], item["area_id"]) for item in scoped["entities"]
+                       if item["device_id"] and item["entity_category"] is None}
     for item in scoped["entities"]:
+        advanced = item.get("advanced_child")
+        if advanced and (item["device_id"], item["area_id"]) not in primary_devices:
+            continue
         entity_id, domain = item["entity_id"], item["domain"]
         state = states(entity_id)
         attrs = state.attributes if state is not None else {}
@@ -190,11 +195,15 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
         controls = item["controls"] if item["controls"] is not None else item["available_controls"]
         actions = []
         if (entity_id in controllable and availability(state) == "available"
-                and item["entity_category"] is None and item["layout"] != "info"):
+                and (item["entity_category"] is None or advanced) and item["layout"] != "info"):
             actions = action_specs(domain, controls, attrs, has_service)
+            if advanced:
+                for action in actions:
+                    action["confirmation_required"] = True
         capability = {
             "id": stable_id, "entity_id": entity_id, "device_id": device_id,
             "area_id": item["area_id"], "semantic_type": domain,
+            **({"advanced_child": advanced} if advanced else {}),
             "device_class": device_class, "state_class": attrs.get("state_class"),
             "unit": attrs.get("unit_of_measurement"),
             "diagnostic": item["entity_category"] == "diagnostic",
@@ -222,11 +231,13 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
             **({"name": device_names[device_id]} if device_id in device_names else {}),
             "area_ids": sorted({item["area_id"] for item in members}),
             "capability_ids": [item["id"] for item in members],
-            "availability": group_availability(members),
+            "availability": group_availability([item for item in members if not item.get("advanced_child")]),
             **({"override": overrides.get(device_id, {})} if configuration_revision is not None else {}),
         })
         group = overrides.get(device_id, {}).get("group")
         for item in members:
+            if item.get("advanced_child"):
+                continue
             grouping_key = f"group:{group}" if group else device_id
             systems[(item["classification"]["category"], grouping_key)].append(item)
 

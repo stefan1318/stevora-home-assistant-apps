@@ -51,7 +51,7 @@ const StevoraAdaptive = (() => {
     const selected = category ? new Set(categoryPages(catalog).filter(system => system.category === category)
       .flatMap(system => system.capability_ids)) : null;
     const needle = query.trim().toLocaleLowerCase(locale);
-    return catalog.capabilities.filter(item => (!selected || selected.has(item.id))
+    return catalog.capabilities.filter(item => !item.advanced_child && (!selected || selected.has(item.id))
       && (!area || item.area_id === area)
       && (!needle || name(item,locale).toLocaleLowerCase(locale).includes(needle)));
   }

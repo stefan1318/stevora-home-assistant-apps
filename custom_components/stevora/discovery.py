@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from homeassistant.helpers import area_registry, device_registry, entity_registry
 from .const import SCHEMA_VERSION, CONF_LANGUAGE, DEFAULT_LANGUAGE
 from .modules import describe_modules, panel_requested
-from .device_customization import permitted_controls, is_backlight_entity
+from .device_customization import permitted_controls, is_backlight_entity, is_registered_backlight
 from .device_capabilities import available_controls, display_category
 
 SUPPORTED_DOMAINS = {
@@ -19,7 +19,7 @@ SUPPORTED_DOMAINS = {
 UNASSIGNED_ROOM = "__stevora_unassigned__"
 
 
-def build_manifest(hass, entry, *, adaptive=False):
+def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
     """Build an installation-scoped snapshot from HA area/entity/device registries."""
     areas = area_registry.async_get(hass)
     entities = entity_registry.async_get(hass)
@@ -102,7 +102,12 @@ def build_manifest(hass, entry, *, adaptive=False):
         original_name = entity.original_name or entity.name or entity.entity_id
         live = getattr(getattr(hass, "states", None), "get", lambda _id: None)(entity.entity_id)
         live_name = getattr(live, "name", None) if adaptive else None
-        if is_backlight_entity(entity.entity_id, entity.name, entity.original_name, live_name):
+        backlight = is_backlight_entity(entity.entity_id, entity.name, entity.original_name, live_name)
+        advanced_backlight = (
+            advanced_children and backlight and device is not None
+            and visibility.get(entity.entity_id) == "include" and is_registered_backlight(entity)
+        )
+        if backlight and not advanced_backlight:
             skip(entity, "backlight")
             continue
         manually_selected = (
@@ -144,9 +149,9 @@ def build_manifest(hass, entry, *, adaptive=False):
             continue
         mappings[area_id].append(entity.entity_id)
         category = display_category(entity.entity_id, profile.get("display_category", "auto"))
-        if not adaptive or domain in SUPPORTED_DOMAINS:
+        if not advanced_backlight and (not adaptive or domain in SUPPORTED_DOMAINS):
             domain_mappings[category].append(entity.entity_id)
-        capabilities = available_controls(entity.entity_id, live, original_name)
+        capabilities = ["toggle"] if advanced_backlight else available_controls(entity.entity_id, live, original_name)
         inventory.append({
             "entity_id": entity.entity_id,
             "domain": domain,
@@ -169,6 +174,7 @@ def build_manifest(hass, entry, *, adaptive=False):
                                 or getattr(entity, "original_device_class", None),
                 "entity_category": entity_category,
                 "profile_category": profile.get("display_category", "auto"),
+                **({"advanced_child": "backlight"} if advanced_backlight else {}),
             } if adaptive else {}),
         })
         counts["included"] += 1

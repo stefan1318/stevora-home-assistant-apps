@@ -37,8 +37,10 @@ def _prepare(hass, connection, msg, version=VERSION):
     return entries[0]
 
 
-def _catalog(hass, entry, user, language=None):
-    scoped = project_manifest_for_user(build_manifest(hass, entry, adaptive=True), user)
+def _catalog(hass, entry, user, language=None, *, experience=False):
+    scoped = project_manifest_for_user(
+        build_manifest(hass, entry, adaptive=True, advanced_children=experience), user,
+    )
     language = language or scoped["preferred_language"]
     manager = hass.data[DOMAIN]["_admin_managers"]
     overrides = manager.data.get("capability_overrides", {}).get(entry.entry_id, {})
@@ -73,7 +75,7 @@ def experience_snapshot(hass, connection, msg):
     if msg.get("installation_id", entry.entry_id) != entry.entry_id:
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
-    catalog = _catalog(hass, entry, connection.user, msg.get("language"))
+    catalog = _catalog(hass, entry, connection.user, msg.get("language"), experience=True)
     connection.send_result(msg["id"], build_experience(catalog))
 
 
@@ -106,7 +108,7 @@ def _subscribe(hass, connection, msg, entry, *, experience):
     language = msg.get("language")
 
     def snapshot_revision():
-        scoped = _catalog(hass, entry, connection.user, language)
+        scoped = _catalog(hass, entry, connection.user, language, experience=experience)
         return (build_experience(scoped) if experience else scoped)["revision"]
 
     revision = snapshot_revision()
@@ -185,7 +187,7 @@ async def experience_execute(hass, connection, msg):
 
 
 async def _execute(hass, connection, msg, entry, *, request_id=None):
-    catalog = _catalog(hass, entry, connection.user)
+    catalog = _catalog(hass, entry, connection.user, experience=request_id is not None)
     capability = next((item for item in catalog["capabilities"] if item["id"] == msg["capability_id"]), None)
     action = next((item for item in capability["actions"] if item["id"] == msg["action_id"]), None) if capability else None
     if action is None:

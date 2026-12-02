@@ -34,6 +34,16 @@ def is_backlight_entity(*names) -> bool:
     return False
 
 
+def is_registered_backlight(entity):
+    """Recognize a configuration child with a physical registry association."""
+    return (
+        getattr(entity, "entity_category", None) == "config"
+        and bool(getattr(entity, "device_id", None))
+        and entity.entity_id.partition(".")[0] in {"light", "switch"}
+        and is_backlight_entity(entity.entity_id, entity.original_name)
+    )
+
+
 def permitted_controls(entity_id, supported_features=0, attributes=None, source_name=None):
     """Conservative domain-level options; HA enforces capabilities at action time.
 

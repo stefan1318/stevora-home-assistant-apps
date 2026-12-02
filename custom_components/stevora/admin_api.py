@@ -8,7 +8,7 @@ from homeassistant.helpers import entity_registry, area_registry
 from .admin_managers import require_admin
 from .assistant_manager import available_pipelines, validate_assistant_settings, resolve_pipeline
 from .discovery import build_manifest
-from .device_customization import validate_profile, normalize_profile, is_backlight_entity
+from .device_customization import validate_profile, normalize_profile, is_backlight_entity, is_registered_backlight
 from .device_capabilities import available_controls
 
 
@@ -107,11 +107,11 @@ async def rooms_update(hass, connection, msg):
     if any(item["visibility"] == "include" and (
         registry.entities[item["entity_id"]].disabled_by is not None
         or registry.entities[item["entity_id"]].hidden_by is not None
-        or is_backlight_entity(
+        or (is_backlight_entity(
             item["entity_id"],
             registry.entities[item["entity_id"]].name,
             registry.entities[item["entity_id"]].original_name,
-        )
+        ) and not is_registered_backlight(registry.entities[item["entity_id"]]))
     ) for item in patches):
         connection.send_error(msg["id"], "invalid_entity", "Cannot expose disabled or hidden HA entities")
         return

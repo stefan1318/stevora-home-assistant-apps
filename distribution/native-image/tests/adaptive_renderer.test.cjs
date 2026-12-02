@@ -86,3 +86,14 @@ test("energy history uses recorded timestamps and omits unavailable readings", (
   assert.deepEqual(rows.map(row => row.formatted), ["1.3 kWh", "0.9 kWh"]);
   assert.deepEqual(rows.map(row => row.date.getTime()), [1800000, 1200000]);
 });
+
+test("advanced children appear in a physical device group without a standalone tile", () => {
+  const parent = {...item, device_id: "device:fixture"};
+  const child = {...parent, id: "registry:backlight", advanced_child: "backlight"};
+  const snapshot = {...catalog, capabilities: [child, parent]};
+  assert.deepEqual(ui.rows(snapshot, null, "", "", "en"), [parent]);
+  const groups = ui.physicalGroups(snapshot, null, "", "", "en", () => "Fixture", row => !!row.advanced_child);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].featured.id, parent.id);
+  assert.deepEqual(groups[0].members.map(row => row.id), [child.id, parent.id]);
+});

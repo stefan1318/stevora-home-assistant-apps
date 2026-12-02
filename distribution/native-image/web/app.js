@@ -326,16 +326,25 @@
           {entity_id:target,state:active.availability==="available"?"unknown":active.availability,
             attributes:{unit_of_measurement:active.unit}}):null;
       };
-      const profile=()=>current()?(deviceProfile(target)||{}):null;
+      const advanced=row.advanced_child==="backlight";
+      const profile=()=>current()?(advanced?{controls:["toggle"]}:deviceProfile(target)||{}):null;
       const technical=isTechnicalCapability(row);
       const canControl=()=>{
         const capability=current();
-        return state.ws===socket&&state.connected&&Boolean(capability)&&capability.read_only!==true&&
-          !isTechnicalCapability(capability)&&profile()?.layout!=="info"&&controllable(state.adaptiveStates.get(target));
+        if(state.ws!==socket||!state.connected||!capability||capability.read_only===true)return false;
+        if(advanced)return capability.advanced_child==="backlight" &&
+          capability.actions?.some(action=>action.id==="turn_on"||action.id==="turn_off");
+        return !isTechnicalCapability(capability)&&profile()?.layout!=="info"&&controllable(state.adaptiveStates.get(target));
+      };
+      const sendAdvanced=async payload=>{
+        const capability=current(),operation=capability?.actions?.find(action=>action.id===payload.service);
+        if(!canControl()||!operation)throw new Error(t("noActions"));
+        if(!confirm((operation.labels?.[locale]||operation.id)+" · "+(row.names?.[locale]||target)+"?"))return;
+        if(await submitExperienceAction(capability,operation))await loadData();
       };
       return {id:target,name:[row.names?.[locale]||info(entity()),
         row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
-        entity,profile,canControl,call,tr,temperatureUnit:state.temperatureUnit,
+        entity,profile,canControl,call:advanced?sendAdvanced:call,tr,temperatureUnit:state.temperatureUnit,
         observations:row.measurements,technical};
     });
     openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
@@ -1223,22 +1232,25 @@
     await call({type:"call_service",domain,service:action,target:{entity_id:id}});
     const entities=await call({type:"get_states"});state.entities=(entities||[]).filter(x=>deviceProfile(x.entity_id)&&!backlight(x));renderContent();
   }
+  async function submitExperienceAction(capability,operation){
+    const installation=state.adaptiveCatalog.installation_id,requestId=uniqueID(),socket=state.ws;
+    const receipt=await call({type:"stevora/os/v2/experience/action",schema_version:2,
+      installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,confirmed:true});
+    if(state.ws!==socket)return false;
+    if(receipt?.installation_id!==installation||receipt.request_id!==requestId||receipt.status!=="accepted")
+      throw new Error(tr("Липсва потвърждение от Hub.","The Hub did not acknowledge the command."));
+    return true;
+  }
   async function automationAction(entityId,actionId){
     const capability=state.adaptiveCatalog?.capabilities.find(item=>item.entity_id===entityId);
     const operation=capability?.actions?.find(item=>item.id===actionId);
     const entity=state.readableAutomations.find(item=>item.entity_id===entityId);
     if(!state.connected||!entity||!operation||state.deviceCommands.has(entityId))return;
     if(!confirm((operation.labels?.[locale]||actionId)+" · "+info(entity)+"?"))return;
-    const installation=state.adaptiveCatalog.installation_id,requestId=uniqueID(),socket=state.ws;
     state.deviceCommands.add(entityId);
     renderContent();
     try{
-      const receipt=await call({type:"stevora/os/v2/experience/action",schema_version:2,
-        installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,confirmed:true});
-      if(state.ws!==socket)return;
-      if(receipt?.installation_id!==installation||receipt.request_id!==requestId||receipt.status!=="accepted")
-        throw new Error(tr("Липсва потвърждение от Hub.","The Hub did not acknowledge the command."));
-      await loadData();
+      if(await submitExperienceAction(capability,operation))await loadData();
     }finally{
       state.deviceCommands.delete(entityId);
       renderContent();
