@@ -94,8 +94,13 @@ with sync_playwright() as pw:
                 files:["knowledge_base.md","memory_status.json"]},
               "stevora_memory/read": {content:filename === "knowledge_base.md" ? "<img src=x> Notes" : "Sync OK"},
               "stevora_memory/proposals": {proposals:[{title:"Test proposal",status:"pending_review"}]},
-              "get_states": [{entity_id:"automation.schedule",state:"on",attributes:{
-                friendly_name:"Scheduled automation",last_triggered:"2026-11-29T12:00:00Z"}}],
+              "stevora/os/v1/capabilities": {schema_version:1,installation_id:"test-home",
+                rooms:[],devices:[],systems:[],capabilities:[{entity_id:"automation.schedule",area_id:"unassigned"}]},
+              "get_states": [
+                {entity_id:"automation.schedule",state:"on",attributes:{
+                  friendly_name:"Scheduled automation",last_triggered:"2026-11-29T12:00:00Z"}},
+                {entity_id:"automation.hidden",state:"off",attributes:{friendly_name:"Excluded automation"}},
+              ],
             };
             request.resolve(replies[type] || {});
           }};
@@ -112,7 +117,10 @@ with sync_playwright() as pw:
     memory_page.evaluate("memoryTest.load(false, true)")
     expect(memory).to_have_count(0)
     memory_page.evaluate("memoryTest.automations()")
-    expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_have_count(0)
+    expect(memory_page.get_by_text("Scheduled automation", exact=True)).to_be_visible()
+    expect(memory_page.get_by_text("Excluded automation", exact=True)).to_have_count(0)
+    expect(memory_page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
+    expect(memory_page.get_by_role("button", name="Trigger", exact=True)).to_have_count(0)
     memory_page.evaluate("memoryTest.load(true, true)")
     expect(memory).to_have_text("▤ Memory")
     memory_page.evaluate("memoryTest.automations()")

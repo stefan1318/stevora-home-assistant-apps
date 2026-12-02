@@ -72,7 +72,7 @@
     store:[],appErrors:{},backups:[],system:{},userList:[],messages:[],installations:{},
     room:"",filter:"",busy:false,error:"",lastError:"",selectedApp:"",stevoraManifest:null,
     temperatureUnit:null,deviceCommands:new Set(),adaptiveCatalog:null,adaptiveStates:new Map(),adaptiveSubscription:null,
-    memoryHealth:null,memoryData:null,adminAutomations:[],updateError:"",backupError:"",
+    memoryHealth:null,memoryData:null,readableAutomations:[],updateError:"",backupError:"",
   };
   const backlight = e => /back[ _-]?light|подсвет/i.test([e.entity_id,e.name,e.attributes?.friendly_name,e.original_name].join(" "));
   const isAllowed = e => !!e && !backlight(e) &&
@@ -105,7 +105,7 @@
     for(const pending of state.pending.values())pending.reject(new Error("Session ended"));
     state.pending.clear();
     state.people=[];state.presenceError=false;mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
-    state.adminAutomations=[];state.updateInfo=null;state.updateError="";state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
+    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
@@ -233,9 +233,9 @@
         const e=msg.event.data?.new_state;
         const entityId=msg.event.data?.entity_id;
         updateAdaptiveReading(entityId,e);
-        if(state.admin&&entityId?.startsWith("automation.")){
-          state.adminAutomations=state.adminAutomations.filter(item=>item.entity_id!==entityId);
-          if(e)state.adminAutomations.push(e);
+        if(entityId?.startsWith("automation.")){
+          state.readableAutomations=state.readableAutomations.filter(item=>item.entity_id!==entityId);
+          if(e)state.readableAutomations.push(e);
           if(state.view==="automations")renderContent();
         }
         if(state.view==="people" && /^(person|device_tracker)\./.test(msg.event.data?.entity_id||""))refreshPeople();
@@ -415,6 +415,8 @@
       const readable=new Set((state.stevoraManifest?.entities||[]).map(e=>e.entity_id));
       state.entities=(Array.isArray(entities)?entities:[])
         .filter(e=>readable.has(e.entity_id)&&!backlight(e));
+      state.readableAutomations=(Array.isArray(entities)?entities:[])
+        .filter(entity=>entity.entity_id.startsWith("automation."));
       state.areas=Array.isArray(areas)?areas:[];
       state.registry=Array.isArray(registry)?registry:[];
       state.deviceRegistry=Array.isArray(devices)?devices:[];
@@ -423,7 +425,6 @@
       const user=await tryCall({type:"auth/current_user"},null);
       if(socket!==state.ws||request!==syncSerial)return;
       state.admin=user?.is_admin===true;state.currentUser=user;
-      state.adminAutomations=state.admin&&Array.isArray(entities)?entities.filter(e=>e.entity_id.startsWith("automation.")):[];
       const memoryHealth=state.admin ? await tryCall({type:"stevora_memory/health"},null) : null;
       if(socket!==state.ws||request!==syncSerial)return;
       state.memoryHealth=memoryHealth?.bridge==="ready"&&memoryHealth.api_version===1?memoryHealth:null;
@@ -747,8 +748,13 @@
     const domain={lighting:"light",climate:"climate",scenes:"scene",automations:"automation"}[view]||"all";
     const mapped=state.stevoraManifest?.domain_mappings?.[view];
     const scoped=visibleEntities(mapped?"all":domain).filter(e=>!mapped||mapped.includes(e.entity_id));
-    const rows=view==="automations"&&state.admin
-      ? state.adminAutomations.filter(e=>!state.room||entityArea(e)===state.room):scoped;
+    const automationScope=state.adaptiveCatalog?.capabilities ?? state.stevoraManifest?.entities ?? [];
+    const automationAreas=new Map(automationScope
+      .filter(item=>item.entity_id.startsWith("automation."))
+      .map(item=>[item.entity_id,item.area_id]));
+    const rows=view==="automations"
+      ? state.readableAutomations.filter(e=>automationAreas.has(e.entity_id) &&
+          (!state.room||automationAreas.get(e.entity_id)===state.room)):scoped;
     const list=rows.filter(e=>matches(info(e)+" "+e.entity_id)).sort((a,b)=>info(a).localeCompare(info(b),locale));
     const unit=view==="automations"?tr("автоматизации","automations"):view==="scenes"?tr("сцени","scenes"):t("devices");
     const noResults=state.filter||state.room?tr("Няма резултати за тези филтри.","No results for these filters."):
@@ -756,7 +762,8 @@
     return hdr(t(view),list.length+" "+unit)+
       (view==="automations"&&state.admin?
         '<div class="actions"><button data-automation-new="1">'+esc(tr("Нова автоматизация","New automation"))+'</button></div>':"")+
-      toolbar()+(list.length?roomSections(list,entityArea,items=>'<div class="cards">'+items.map(card).join("")+'</div>'):empty(noResults));
+      toolbar(undefined,view==="automations"?nativeRooms():undefined)+(list.length?roomSections(list,view==="automations"?
+        e=>automationAreas.get(e.entity_id):entityArea,items=>'<div class="cards">'+items.map(card).join("")+'</div>'):empty(noResults));
   }
   function roomsView(){
     const rooms=nativeRooms();
