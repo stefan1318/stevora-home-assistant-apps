@@ -27,7 +27,7 @@ with sync_playwright() as pw:
       window.updateTest = {
         open(info) {
           state.admin=true; state.connected=true; state.view="updates";
-          state.updateInfo=info;
+          state.updateInfo=info;state.updateFetchedAt=info?Date.now():null;
           document.querySelector("#screen").innerHTML=osUpload();
         }
       };
@@ -95,12 +95,25 @@ with sync_playwright() as pw:
               return;
             }
             if(type === "stevora_memory/health" && !bridge) return request.reject(Error("Unknown command"));
+            if(type === "stevora_memory/proposals"){
+              const entry = (id,title) => ({id,title,status:"pending_review",revision:"revision-"+id});
+              const page = message.before
+                ? {proposals:[entry("first","Test proposal"),entry("second","Second proposal"),entry("third","Stale proposal")]}
+                : {proposals:[entry("first","Test proposal")],next_cursor:"next"};
+              request.resolve(page);
+              return;
+            }
+            if(type === "stevora_memory/decide"){
+              if(message.proposal_id==="third")return request.reject(Error("Revision changed"));
+              request.resolve({status:"approved"});
+              return;
+            }
             const replies = {
               "auth/current_user": {is_admin:admin},
               "stevora_memory/health": {bridge:"ready",api_version:1,storage_available:true,
-                files:["knowledge_base.md","memory_status.json"]},
+                files:["knowledge_base.md","memory_status.json"],proposal_pagination:true},
               "stevora_memory/read": {content:filename === "knowledge_base.md" ? "<img src=x> Notes" : "Sync OK"},
-              "stevora_memory/proposals": {proposals:[{title:"Test proposal",status:"pending_review"}]},
+              "stevora_memory/search": {results:[{file:"knowledge_base.md",line:4,text:"Result for "+message.query}]},
               "stevora/os/v2/experience": {schema_version:2,installation_id:"test-home",navigation:[],
                 rooms:[],devices:[],systems:[],capabilities:[{id:"registry:schedule",entity_id:"automation.schedule",
                   area_id:"__stevora_unassigned__",actions:canControl ?
@@ -116,7 +129,7 @@ with sync_playwright() as pw:
           await loadData();
           nav();
         },
-        async view() { await loadAdmin("memory"); document.querySelector("#screen").innerHTML = memoryView(); },
+        async view() { state.view="memory"; state.login=false; await loadAdmin("memory"); renderContent(); },
         automations() { document.querySelector("#screen").innerHTML=entityScreen("automations"); },
       };
     """))
@@ -154,6 +167,21 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Sync OK")).to_be_visible()
     expect(memory_page.get_by_text("Test proposal")).to_be_visible()
     expect(memory_page.locator("#screen img")).to_have_count(0)
+    memory_page.get_by_role("searchbox", name="Word or phrase").fill("fixture")
+    memory_page.get_by_role("button", name="Search", exact=True).click()
+    expect(memory_page.get_by_text("Result for fixture")).to_be_visible()
+    memory_page.get_by_role("button", name="Load more").click()
+    expect(memory_page.get_by_text("Test proposal", exact=True)).to_have_count(1)
+    expect(memory_page.get_by_text("Second proposal", exact=True)).to_be_visible()
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    memory_page.locator('[data-proposal-id="first"]').click()
+    expect(memory_page.get_by_text("Test proposal", exact=True)).to_have_count(0)
+    memory_page.get_by_role("button", name="Select loaded").click()
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    memory_page.get_by_role("button", name="Approve selected (2)").click()
+    expect(memory_page.get_by_text("Approved: 1 · Failed: 1")).to_be_visible()
+    expect(memory_page.get_by_text("Stale proposal: Revision changed")).to_be_visible()
+
     memory_page.evaluate("memoryTest.load(true, false)")
     expect(memory).to_have_count(0)
     memory_page.evaluate("controlTest.render()")
@@ -208,7 +236,7 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_role("button", name="Check now")).to_be_disabled()
     memory_page.unroute("**/stevora-update*")
     memory_page.route("**/stevora-update*",lambda route:route.fulfill(status=503,body="Update service unavailable"))
-    expect(memory_page.get_by_text("Showing last known data. Update service unavailable")).to_be_visible()
+    expect(memory_page.get_by_text("Data as of", exact=False)).to_contain_text("Update service unavailable")
     expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
     expect(memory_page.get_by_role("button",name="Retry loading")).to_be_visible()
     browser.close()
