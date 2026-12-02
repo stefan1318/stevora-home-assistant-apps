@@ -93,6 +93,30 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertNotEqual(limited["revision"], build(self.build([meter, solar, private]))["revision"])
         self.assertEqual(build(self.build([]))["navigation"], [])
 
+    def test_climate_topology_separates_shared_system_independent_zones_and_read_only_rooms(self):
+        items = [entity("water_heater.shared", "shared", "shared", area_id="utility")]
+        for index in range(3):
+            room = f"room-{index}"
+            items.append(entity(f"climate.zone_{index}", f"zone-{index}", f"controller-{index}", area_id=room))
+            items.append(entity(f"sensor.temp_{index}", f"temp-{index}", f"probe-{index}",
+                                device_class="temperature", area_id=room))
+        items.append(entity("sensor.free", "free", "free", device_class="humidity", area_id="attic"))
+        overrides = {f"device:{item['device_id']}": {"category": "heat_pump", "group": "shared"}
+                     for item in items}
+        result = self.experience.build_experience(self.build(items, overrides=overrides))
+        (system,) = result["climate"]
+        self.assertEqual(system["system_capability_ids"], ["registry:shared"])
+        zones = {zone["area_id"]: zone for zone in system["zones"]}
+        for index in range(3):
+            self.assertEqual(zones[f"room-{index}"]["controller_id"], f"registry:zone-{index}")
+            self.assertEqual(zones[f"room-{index}"]["observation_ids"], [f"registry:temp-{index}"])
+        self.assertNotIn("controller_id", zones["attic"])
+        self.assertEqual(zones["attic"]["observation_ids"], ["registry:free"])
+
+        limited = self.experience.build_experience(self.build(items[:3], overrides=overrides))
+        self.assertNotIn("registry:zone-1", json.dumps(limited))
+        self.assertNotIn("registry:free", json.dumps(limited))
+
     def test_device_manager_category_takes_precedence_without_changing_service_domain(self):
         lamp = entity("switch.lamp", "lamp", "relay", ("toggle",),
                       profile_category="lighting", icon="mdi:led-strip")

@@ -1055,10 +1055,32 @@
     return row.diagnostic||row.configuration||["diagnostic","config"].includes(
       state.registry.find(entry=>entry.entity_id===row.entity_id)?.entity_category);
   }
+  function renderClimateTopology(catalog,category){
+    const systems=catalog.climate?.filter(item=>item.category===category)||[];
+    if(!systems.length)return null;
+    const items=new Map(catalog.capabilities.map(item=>[item.id,item]));
+    const matchingIds=new Set(StevoraAdaptive.rows(catalog,category,state.room,state.filter,locale).map(item=>item.id));
+    const render=ids=>StevoraAdaptive.render(ids.map(id=>items.get(id)).filter(Boolean),
+      state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph);
+    return systems.map(system=>{
+      const zones=system.zones.map(zone=>{
+        const ids=[zone.controller_id,...zone.observation_ids].filter(Boolean);
+        if(!ids.some(id=>matchingIds.has(id)))return "";
+        return '<section class="device-room"><h2>'+esc(areaName(zone.area_id))+'</h2>'+render(ids)+'</section>';
+      }).join("");
+      const systemIds=system.system_capability_ids.filter(id=>matchingIds.has(id));
+      return (systemIds.length?'<section class="panel"><h2>'+
+        esc(tr("Обща система","Shared system"))+'</h2>'+render(systemIds)+'</section>':"")+zones;
+    }).join("")||empty();
+  }
   function renderAdaptive(){
     const catalog=state.adaptiveCatalog;
     const category=state.view.startsWith("system:")?state.view.slice(7):state.view==="devices"?null:state.view;
     const title=StevoraAdaptive.categories(catalog).get(category)?.[locale]||t("devices");
+    if(category==="climate"||category==="heat_pump"){
+      const climate=renderClimateTopology(catalog,category);
+      if(climate!==null)return hdr(title)+toolbar("devices",catalog.rooms)+climate;
+    }
     const groups=StevoraAdaptive.physicalGroups(catalog,category,state.room,state.filter,locale,
       physicalDeviceName,isTechnicalCapability);
     const regular=groups.filter(group=>!group.technical);
@@ -1075,11 +1097,11 @@
     if(!item)return;
     if(snapshot)state.adaptiveStates.set(id,snapshot);else state.adaptiveStates.delete(id);
     if(!adaptiveView())return;
-    const card=[...q("#screen").querySelectorAll("[data-capability-card]")]
-      .find(node=>node.dataset.capabilityCard===item.id);
-    if(!card)return;
-    for(const node of card.querySelectorAll("[data-observation]")){
-      node.textContent=StevoraAdaptive.reading(item,snapshot,node.dataset.observation,locale,value=>consumerState(value,tr));
+    for(const card of q("#screen").querySelectorAll("[data-capability-card]")){
+      if(card.dataset.capabilityCard!==item.id)continue;
+      for(const node of card.querySelectorAll("[data-observation]")){
+        node.textContent=StevoraAdaptive.reading(item,snapshot,node.dataset.observation,locale,value=>consumerState(value,tr));
+      }
     }
 
   }
