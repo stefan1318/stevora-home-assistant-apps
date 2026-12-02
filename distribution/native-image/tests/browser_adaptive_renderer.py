@@ -87,9 +87,13 @@ with sync_playwright() as pw:
           state.ws = {readyState:WebSocket.OPEN, send(raw) {
             const message = JSON.parse(raw);
             const {id,type,filename} = message;
-            if(type === "stevora/os/v1/capabilities/action")window.automationCalls.push(message);
             const request = state.pending.get(id);
             clearTimeout(request.timer); state.pending.delete(id);
+            if(type === "stevora/os/v2/experience/action"){
+              window.automationCalls.push(message);
+              request.resolve({status:"accepted",installation_id:"test-home",request_id:message.request_id});
+              return;
+            }
             if(type === "stevora_memory/health" && !bridge) return request.reject(Error("Unknown command"));
             const replies = {
               "auth/current_user": {is_admin:admin},
@@ -141,8 +145,9 @@ with sync_playwright() as pw:
     assert memory_page.evaluate("automationCalls.length") == 0
     memory_page.once("dialog", lambda dialog: dialog.accept())
     run_button.click()
-    assert memory_page.evaluate("automationCalls.map(({capability_id,action_id,confirmed}) => "
-                                "[capability_id,action_id,confirmed])") == [["registry:schedule", "trigger", True]]
+    assert memory_page.evaluate("automationCalls.map(({capability_id,action_id,confirmed,installation_id,"
+                                "request_id,schema_version}) => [capability_id,action_id,confirmed,installation_id,"
+                                "request_id.length,schema_version])") == [["registry:schedule", "trigger", True, "test-home", 32, 2]]
     memory_page.evaluate("memoryTest.load(true, true)")
     memory_page.evaluate("memoryTest.view()")
     memory_page.get_by_text("Sync status", exact=True).click()

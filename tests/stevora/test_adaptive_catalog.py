@@ -31,6 +31,7 @@ class AdaptiveCatalogTests(unittest.TestCase):
         with patch.dict(sys.modules, {pkg.__name__: pkg}):
             cls.catalog = importlib.import_module(pkg.__name__ + ".adaptive_catalog")
             cls.experience = importlib.import_module(pkg.__name__ + ".experience")
+            cls.receipts = importlib.import_module(pkg.__name__ + ".action_receipts")
 
     def build(self, items, states=None, control=(), overrides=None, services=None, revision=None):
         lookup = (states or {}).get
@@ -39,6 +40,22 @@ class AdaptiveCatalogTests(unittest.TestCase):
             {"installation_id": "test", "entities": items, "controllable_entities": control, "rooms": []},
             lookup, services, overrides or {}, "bg", configuration_revision=revision,
         )
+
+    def test_command_receipts_keep_pending_requests_and_scope_completed_ids(self):
+        time = [0]
+        ledger = self.receipts.ActionReceipts(capacity=2, retention=30, clock=lambda: time[0])
+        request_a = ("home-a", "user-a", "unique")
+        request_b = ("home-b", "user-a", "unique")
+        self.assertIsNone(ledger.reserve(request_a))
+        self.assertEqual(ledger.reserve(request_a), "duplicate_request")
+        self.assertIsNone(ledger.reserve(request_b))
+        time[0] = 100
+        self.assertEqual(ledger.reserve(request_a), "duplicate_request")
+        self.assertEqual(ledger.reserve(("home-a", "user-b", "unique")), "command_capacity")
+        ledger.finish(request_a)
+        time[0] = 130
+        self.assertIsNone(ledger.reserve(request_a))
+        self.assertEqual(ledger.reserve(request_b), "duplicate_request")
 
     def test_empty_home_and_unknown_domain(self):
         self.assertEqual(self.build([])["systems"], [])

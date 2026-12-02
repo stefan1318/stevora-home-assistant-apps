@@ -1229,10 +1229,15 @@
     const entity=state.readableAutomations.find(item=>item.entity_id===entityId);
     if(!state.connected||!entity||!operation||state.deviceCommands.has(entityId))return;
     if(!confirm((operation.labels?.[locale]||actionId)+" · "+info(entity)+"?"))return;
+    const installation=state.adaptiveCatalog.installation_id,requestId=uniqueID(),socket=state.ws;
     state.deviceCommands.add(entityId);
     renderContent();
     try{
-      await call({type:StevoraAdaptive.API+"/action",capability_id:capability.id,action_id:operation.id,confirmed:true});
+      const receipt=await call({type:"stevora/os/v2/experience/action",schema_version:2,
+        installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,confirmed:true});
+      if(state.ws!==socket)return;
+      if(receipt?.installation_id!==installation||receipt.request_id!==requestId||receipt.status!=="accepted")
+        throw new Error(tr("Липсва потвърждение от Hub.","The Hub did not acknowledge the command."));
       await loadData();
     }finally{
       state.deviceCommands.delete(entityId);

@@ -9,6 +9,7 @@ from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
 
+from .action_receipts import ActionReceipts
 from .adaptive_catalog import LABELS, VERSION, build_catalog, metadata_signature, valid_parameters
 from .admin_managers import require_admin
 from .const import DOMAIN
@@ -159,6 +160,31 @@ async def execute(hass, connection, msg):
     entry = _prepare(hass, connection, msg)
     if entry is None:
         return
+    await _execute(hass, connection, msg, entry)
+
+
+@websocket_api.websocket_command({
+    "type": BOOTSTRAP_COMMAND + "/action",
+    vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Required("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
+    vol.Required("request_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
+    vol.Required("capability_id"): str,
+    vol.Required("action_id"): str,
+    vol.Optional("parameters", default=dict): dict,
+    vol.Optional("confirmed", default=False): bool,
+})
+@websocket_api.async_response
+async def experience_execute(hass, connection, msg):
+    entry = _prepare(hass, connection, msg, SCHEMA_VERSION)
+    if entry is None:
+        return
+    if msg["installation_id"] != entry.entry_id:
+        connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    await _execute(hass, connection, msg, entry, request_id=msg["request_id"])
+
+
+async def _execute(hass, connection, msg, entry, *, request_id=None):
     catalog = _catalog(hass, entry, connection.user)
     capability = next((item for item in catalog["capabilities"] if item["id"] == msg["capability_id"]), None)
     action = next((item for item in capability["actions"] if item["id"] == msg["action_id"]), None) if capability else None
@@ -173,6 +199,17 @@ async def execute(hass, connection, msg):
         return
     domain, service = action["service"].split(".", 1)
     entity_id = capability["entity_id"]
+    receipts = None
+    if request_id is not None:
+        namespace = hass.data[DOMAIN]
+        receipts = namespace.get("_experience_action_receipts")
+        if receipts is None:
+            receipts = namespace["_experience_action_receipts"] = ActionReceipts()
+        key = (entry.entry_id, connection.user.id, request_id)
+        error = receipts.reserve(key)
+        if error is not None:
+            connection.send_error(msg["id"], error, "The command was already submitted or command capacity was reached")
+            return
     try:
         await hass.services.async_call(
             domain, service, {**msg["parameters"], "entity_id": entity_id},
@@ -182,8 +219,16 @@ async def execute(hass, connection, msg):
         _LOGGER.warning("STEVORA action failed: user=%s entity=%s service=%s", connection.user.id, entity_id, action["service"])
         connection.send_error(msg["id"], "action_failed", "Home Assistant rejected or failed to complete the action")
         return
+    finally:
+        if receipts is not None:
+            receipts.finish(key)
     _LOGGER.info("STEVORA action accepted: user=%s entity=%s service=%s", connection.user.id, entity_id, action["service"])
-    connection.send_result(msg["id"])
+    if request_id is None:
+        connection.send_result(msg["id"])
+    else:
+        connection.send_result(msg["id"], {
+            "request_id": request_id, "installation_id": entry.entry_id, "status": "accepted",
+        })
 
 
 @websocket_api.websocket_command({
@@ -224,5 +269,5 @@ async def override(hass, connection, msg):
 
 
 def register(hass):
-    for command in (snapshot, experience_snapshot, subscribe, experience_subscribe, execute, override):
+    for command in (snapshot, experience_snapshot, subscribe, experience_subscribe, execute, experience_execute, override):
         websocket_api.async_register_command(hass, command)
