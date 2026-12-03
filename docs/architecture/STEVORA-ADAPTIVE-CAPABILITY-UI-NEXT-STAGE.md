@@ -5,6 +5,8 @@ Scope: STEVORA OS + STEVORA Universal Integration/Home Panel + Android + iOS
 Owner: STEVORA Ecosystem
 Implementation principle: **capability-driven UI, not brand/model-driven UI**.
 
+**Policy update (2026-12-03):** The owner removed the legacy ban on backlight management. Backlight controls are permitted and required wherever HA exposes corresponding capabilities and the user is authorized. This supersedes older STEVORA requirements. Existing implementation must be audited separately.
+
 ## Objective
 Across every installation, discover the actual Home Assistant devices, entities and supported operations and show only appropriate pages, tiles, status and controls. Never display empty specialist modules in homes lacking relevant equipment. Never suppress supported device capabilities merely because a dedicated tile has not yet been implemented. Features must reflect *actual* exposure by each Home Assistant integration, not inferred marketing specifications.
 
@@ -31,7 +33,7 @@ Across every installation, discover the actual Home Assistant devices, entities 
 - Water valves, meters and leak protection: valve status, flow, consumption, leak alarms, automated water shutoff integration, manual confirmation and priority alarm.
 - Alarms, safety sensors: arm/disarm only through supported services and permissions, sirens, motion, smoke/CO/leak detection, open door/window, tamper, battery and connectivity.
 - Cameras: streams, snapshots, motion/events, supported recordings with proper authentication and privacy policies.
-- Lighting: on/off, brightness, color, color temperature, effects where supported; preserve STEVORA-specific rule that existing light backlights are not exposed as controllable UI.
+- Lighting and backlights: discover all authorized HA lighting entities, including backlights; on/off, brightness, color, color temperature and effects when declared by actual capabilities. Do not silently hide backlight entities or force them always-on.
 - Other Home Assistant domains (covers, locks, fans, sensors, media, vacuums, etc.): usable generic renderer plus progressively enhanced specialist renderers.
 - Related features (e.g. heat pump + PV solar optimization) activate only when each input/control is available; disabled/read-only explanations when partially supported. Never issue unsafe automations by default.
 
@@ -74,7 +76,7 @@ Synchronize Android (stefan1318/Ha_android) and iOS (stefan1318/HA_iOS). Discove
 Irrigation, smart power, water/leak response, security, cameras, contact sensors and remaining HA device types. Energy optimization only when relevant telemetry & safe actions are verified, default opt-in.
 
 ### Phase 5 — Quality gates and rollout
-Unit, contract and E2E tests across OS + apps; independent HA test server before home deployment; regression against existing room/device counts, Home Panel v7.1.1, BG/EN, existing lighting/backlight policy and access rights. Feature flag & rollback; no production/main merges without explicit approval.
+Unit, contract and E2E tests across OS + apps; independent HA test server before home deployment; regression against existing room/device counts, Home Panel v7.1.1, BG/EN, capability-driven backlight discovery/actions and access rights. Feature flag & rollback; no production/main merges without explicit approval.
 
 ## Required scenario tests
 - Empty house, one ordinary AC, heat pump with/without DHW, multiple floor-heating zones with fan coils.
