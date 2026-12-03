@@ -50,7 +50,8 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         stubs = {
             namespace: package,
             "homeassistant": module("homeassistant"),
-            "homeassistant.core": module("homeassistant.core", callback=lambda fn: fn),
+            "homeassistant.core": module("homeassistant.core", callback=lambda fn: fn, Context=types.SimpleNamespace),
+            "homeassistant.exceptions": module("homeassistant.exceptions", HomeAssistantError=RuntimeError),
             "homeassistant.auth.permissions.const": module("homeassistant.auth.permissions.const", POLICY_READ="read"),
             "homeassistant.components": module("homeassistant.components", websocket_api=api),
             api.__name__: api,
@@ -64,6 +65,7 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         }
         with patch.dict(sys.modules, stubs):
             self.api = importlib.import_module(namespace + ".wall_panels")
+            self.actions = importlib.import_module(namespace + ".adaptive_api")
         self.projection = projection
         self.stream = []
         self.subscriptions = {}
@@ -162,6 +164,43 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replacement["status"], "pending")
         self.assertEqual(await self.command(self.api.session, self.user), ("error", "unauthorized"))
         self.assertEqual(self.projection(self.manifest, self.user, panel=association())["entities"], [])
+
+    async def test_action_receipt_requires_scope_confirmation_and_a_single_service_call(self):
+        await self.command(self.api.enroll, self.user, name="Panel")
+        await self.command(self.api.configure, self.admin, expected_revision=1,
+                           status="approved", room_id="living")
+        entered, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def service(domain, operation, data, *, blocking, context):
+            calls.append((domain, operation, data, blocking, context.user_id))
+            entered.set()
+            await release.wait()
+
+        self.hass.services = types.SimpleNamespace(async_call=service)
+        capability = {"id": "registry:lamp", "entity_id": "light.living", "actions": [{
+            "id": "turn_on", "service": "light.turn_on", "parameters": {}, "confirmation_required": True,
+        }]}
+        arguments = {
+            "capability_id": capability["id"], "action_id": "turn_on",
+            "parameters": {}, "confirmed": True, "request_id": "8" * 32,
+        }
+        execute = self.actions.experience_execute
+        with patch.object(self.actions, "_catalog", return_value={"capabilities": [capability]}):
+            self.assertEqual(await self.command(execute, self.user, **{**arguments, "installation_id": "other"}),
+                             ("error", "installation_mismatch"))
+            self.assertEqual(await self.command(execute, self.user, **{**arguments, "panel_id": "9" * 32}),
+                             ("error", "panel_session_required"))
+            self.assertEqual(await self.command(execute, self.user, **{**arguments, "confirmed": False}),
+                             ("error", "confirmation_required"))
+            accepted = asyncio.create_task(self.command(execute, self.user, **arguments))
+            await asyncio.wait_for(entered.wait(), 1)
+            self.assertEqual(await self.command(execute, self.user, **arguments), ("error", "duplicate_request"))
+            release.set()
+            result, receipt = await accepted
+        self.assertEqual(result, "ok")
+        self.assertEqual(receipt, {"request_id": "8" * 32, "installation_id": "home-a", "status": "accepted"})
+        self.assertEqual(calls, [("light", "turn_on", {"entity_id": "light.living"}, True, self.user.id)])
 
     async def test_voice_claim_rejects_competing_wakeups_and_rechecks_assignment(self):
         second = "2" * 32

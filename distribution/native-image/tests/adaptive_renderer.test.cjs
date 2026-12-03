@@ -118,3 +118,23 @@ test("new events replace or remove states during a reconnect snapshot", () => {
     {entity_id:"light.hall",state:"on"}, {entity_id:"sensor.new",state:"45"},
   ]);
 });
+
+test("home and room counts distinguish physical devices, sensors and unavailable devices", () => {
+  const make = (entity_id, device_id, values = {}) =>
+    ({entity_id, device_id, area_id: "office", availability: "available", ...values});
+  const rows = [
+    make("switch.desk", "device:desk", {availability: "unavailable"}),
+    make("sensor.desk_power", "device:desk"),
+    make("sensor.independent", "device:probe", {availability: "unavailable"}),
+    make("sensor.virtual", "entity:sensor.virtual"),
+    make("switch.backlight", "device:desk", {advanced_child: "backlight"}),
+    make("sensor.battery", "device:probe", {diagnostic: true}),
+    make("person.resident", "device:person"),
+  ];
+  assert.deepEqual(ui.deviceSummary(rows, "office", row => row.diagnostic), {
+    devices: 2, measurements: 3, unavailable: 1,
+  });
+  assert.deepEqual(ui.deviceSummary(rows, "other-room", () => false), {
+    devices: 0, measurements: 0, unavailable: 0,
+  });
+});

@@ -800,7 +800,9 @@
     return '<article class="device-card"'+(detailsAllowed?' data-detail="'+esc(id)+'"':"")+'><div class="entity-head"><span class="tile-icon">'+(profileGlyph(deviceProfile(id)?.icon)||(deviceProfile(id)?.display_category && StevoraAdaptive.icon(deviceProfile(id).display_category))||{light:"☼",climate:"◈",fan:"✺",switch:"◉",scene:"✦",automation:"◇"}[domain]||"▣")+'</span><div>'+label+'</div></div><div class="state-value">'+esc(current+stateLabel)+'</div>'+lastTriggered+'<div class="actions">'+buttons+'</div></article>';
   }
   function roomDeviceCounts(area){
-    const rows=state.adaptiveCatalog?.capabilities||state.entities.filter(isAllowed);
+    if(state.adaptiveCatalog)
+      return StevoraAdaptive.deviceSummary(state.adaptiveCatalog.capabilities,area,isTechnicalCapability);
+    const rows=state.entities.filter(isAllowed);
     const ids=new Set();
     let measurements=0;
     for(const row of rows){
@@ -848,6 +850,11 @@
   }
   function home(){
     const available=count();
+    const counts=roomDeviceCounts();
+    const inventory=state.adaptiveCatalog?
+      stat(tr("Устройства","Devices"),counts.devices)+stat(tr("Показания","Readings"),counts.measurements)+
+      stat(tr("Недостъпни устройства","Unavailable devices"),counts.unavailable):
+      stat(tr("Достъпни записи","Available entities"),available);
     const climates=state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e));
     const rooms=nativeRooms();
     const energy=StevoraAdaptive.categories(state.adaptiveCatalog).get("energy");
@@ -863,7 +870,7 @@
         return item?'<li>'+esc(item.name+" · "+value+" · "+updateDate(event.at))+'</li>':"";
       }).join("")+'</ol></section>':"";
     return hdr("STEVORA "+t("home"))+energyShortcut+recent+
-    '<div class="metrics">'+stat(tr("Записи","Entities"),state.entities.length)+stat(tr("Достъпни записи","Available entities"),available)+
+    '<div class="metrics">'+inventory+
       stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
     '<section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
     '<section class="panel"><h2>'+esc(t("climate"))+'</h2><div class="cards">'+(climates.slice(0,4).map(card).join("")||empty())+'</div></section>';

@@ -157,6 +157,26 @@ const StevoraAdaptive = (() => {
     return '<div class="cards">'+items.map(item=>tile(item,states,locale,stateLabel,customIcon)).join("")+'</div>';
   }
 
+  function deviceSummary(capabilities, area, isTechnical) {
+    const devices = new Map();
+    let measurements = 0;
+    for (const item of capabilities) {
+      if (item.advanced_child || isTechnical(item) || (area && item.area_id !== area)) continue;
+      const domain = item.entity_id.split(".")[0];
+      if (["automation","scene","script","person","device_tracker","zone"].includes(domain)) continue;
+      const measurement = domain === "sensor" || domain === "binary_sensor";
+      if (measurement) measurements++;
+      if (measurement && !item.device_id?.startsWith("device:")) continue;
+      const key = item.device_id || item.id || item.entity_id;
+      devices.set(key, Boolean(devices.get(key)) || item.availability === "available");
+    }
+    return {
+      devices: devices.size,
+      measurements,
+      unavailable: [...devices.values()].filter(available => !available).length,
+    };
+  }
+
   function mergeStateSnapshot(snapshot, changes) {
     const rows = new Map((Array.isArray(snapshot) ? snapshot : []).map(item => [item.entity_id, item]));
     for (const [id, value] of changes) {
@@ -166,5 +186,5 @@ const StevoraAdaptive = (() => {
     return [...rows.values()];
   }
 
-  return {API, mergeStateSnapshot, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
+  return {API, deviceSummary, mergeStateSnapshot, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
 })();
