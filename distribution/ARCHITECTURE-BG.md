@@ -38,7 +38,7 @@ HA Core, Supervisor и HA OS базовите компоненти се изпо
 - Стартира на `/` (основен URL); `/stevora-os` **няма продуктова роля**.
 - Запазва съществуващите реализирани механизми на HA auth/login, HA Core WebSocket API, permissions и deep-link routing.
 - Всички екрани са STEVORA-branded. За да постигнем пълна функционалност без опасно пренаписване от нулата, може да се използват проверени вътрешни компоненти от fork-а на HA frontend (например auth, integrations config flows, Apps, automation editor), адаптирани към STEVORA shell/дизайн и допълвани от собствени компоненти.
-- Забрана за hardcoded Dunav entities, фалшиви статуси, backlight controls.
+- Забрана за hardcoded Dunav entities и фалшиви статуси. Backlight entities са вложени capabilities на родителското физическо устройство (ако са установени чрез device/entity registry или admin mapping), **без отделни device cards**. Управлението е в родителския device sheet според HA capabilities и права; не се налага always-on. Неустановен parent се показва в Device Manager diagnostics, не в самостоятелна домашна плочка.
 - Няма пренасочване на клиента към stock HA GUI за нормални Settings/Apps/Integrations workflows.
 
 ### Компонент B — Core/Supervisor backend
@@ -65,7 +65,7 @@ HA Core, Supervisor и HA OS базовите компоненти се изпо
 | Първи boot/setup | image boot → STEVORA URL / → auth, language, discovery, rooms | Не |
 | Full frontend | няма видим HA shell, 100% STEVORA navigation, desktop/mobile | Не |
 | Home/Rooms/Devices | пренесени alpha controllers, HA scoped permissions, BG/EN | Прототип |
-| Climate/Lights/Scenes | capability-aware actions, няма backlight actions | Прототип |
+| Climate/Lights/Scenes | capability-aware actions; backlight само като подфункция в панела на физическия родител, когато съответната HA връзка е доказана | Прототип |
 | Integrations | setup/configure/reload/remove native authorized UI | Read-only прототип |
 | Apps/Add-ons | store, install/update/uninstall, options, logs, ingress | Не |
 | Automations | full create/edit/trigger/schedules | Не |
