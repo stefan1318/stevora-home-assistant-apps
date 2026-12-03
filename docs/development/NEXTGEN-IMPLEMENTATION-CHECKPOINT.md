@@ -4,8 +4,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
-| OS 1.3.0 | `codex/unified-nextgen-os` | [`4d8a5aea7ea6698dfe3575551ef292e68cf53c70`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/4d8a5aea7ea6698dfe3575551ef292e68cf53c70) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
-| Android 2.3.0 | `codex/unified-nextgen-android` | [`ce00e4f0c9faecbd2e163b8c635fb390d54ca39f`](https://github.com/stefan1318/Ha_android/commit/ce00e4f0c9faecbd2e163b8c635fb390d54ca39f) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
+| OS 1.3.0 | `codex/unified-nextgen-os` | [`fb909280741279e8d1cc2e11687fd0462605a1b1`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/fb909280741279e8d1cc2e11687fd0462605a1b1) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
+| Android 2.3.0 | `codex/unified-nextgen-android` | [`7b65a42fff0a8aae2a52310ea918e690537c98bd`](https://github.com/stefan1318/Ha_android/commit/7b65a42fff0a8aae2a52310ea918e690537c98bd) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
 | iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
@@ -23,6 +23,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 - Latest Hub validation. OS 114 Python tests and JavaScript syntax check passed. Android STEVORA unit suite passed. iOS Swift contract checks and the unsigned device-target Xcode build passed. No final release pipeline was dispatched.
 
 - iOS Hub wire regression verifies the snapshot filters revoked events and a repeated cursor cannot loop pagination. The Swift contract checker and unsigned device-target build passed on this code baseline.
+
+- Hub pagination. Android drains pending pages promptly and rejects invalid continuation cursors. The native web UI rejects stale, repeated continuation or cross-scope cursors. Android STEVORA JVM tests, 11 Node tests and the Chromium adaptive flow passed. No final release pipeline was dispatched.
 
 ## PARTIAL
 
