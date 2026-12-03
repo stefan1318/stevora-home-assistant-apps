@@ -77,3 +77,10 @@ The shared slate, violet and mint styling is integrated in OS `4364454`, Android
 The OS browser fixture exercises Home, Rooms, Device Details, Climate, Energy, System, Administration and Wall Panel Manager. It takes 48 captures across 1440, 820 and 390 px, comparing the active renderer under the 1.1.5 stylesheet and UI/UX 3.0 stylesheet. It checks visibility, horizontal overflow, stylesheet generation and changed screenshots. It does not evaluate the old backend or legacy page structure.
 Android compiled with its STEVORA and Assist unit suites. iOS Swift contracts and unsigned Release compilation passed. Native Android and iOS screenshot acceptance remains open.
 Complete screen-specific mobile layouts and Wall Panel ambient layout, add native screenshot acceptance and finish OS functional and accessibility coverage before dispatching a coordinated UI/UX release. The OS LAB 1.3.1 tag already exists; the workflow is prepared for the unused 1.3.2 tag.
+
+### UI/UX 3 native screen follow-up
+
+- OS `04c6acb`: responsive room directory, localized search and retained keyboard focus. Chromium functional and 48 visual comparisons passed.
+- Android `ac1d2ba` and `6d09396`: dimmed ambient clock and dedicated wake action for approved panels; dark Compose onboarding surface and controls. The targeted unit suite and local debug assemble passed. The emulator ran and captured onboarding. Physical kiosk, proximity and the authenticated ambient-to-room transition still need acceptance.
+- iOS `c034edcfe`: adaptive Home metrics and shortcut grid, shared Settings surfaces and reduced-motion behavior for gauge and detail animations. The unsigned device build and simulator Debug build passed. Bulgarian onboarding was captured from the running iPhone simulator.
+- Next: verify authenticated mobile Home, Climate, Energy and administration with test home and screen capture. Complete remaining dedicated adaptive layouts and retain the release gate until that coverage is established.
