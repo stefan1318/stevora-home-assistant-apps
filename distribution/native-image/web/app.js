@@ -93,9 +93,9 @@
   }
   function formatError(error){return (error?.message || error?.code || String(error)).slice(0,300)}
   const uniqueID = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,"0")).join("");
-  let retryTimer, syncTimer, syncSerial=0, appsSerial=0, connectDelay=1000;
+  let retryTimer, syncTimer, syncSerial=0, appsSerial=0, connectDelay=1000, stateSnapshot=null;
   function resetSession() {
-    clearTimeout(retryTimer);clearTimeout(syncTimer);syncTimer=null;syncSerial++;state.voice?.end();
+    clearTimeout(retryTimer);clearTimeout(syncTimer);syncTimer=null;syncSerial++;stateSnapshot=null;state.voice?.end();
     management.closeAll(); for(const d of document.querySelectorAll("dialog[open]"))d.close();
     document.cookie="ingress_session=;Path=/api/hassio_ingress/;Max-Age=0;SameSite=Strict"+(location.protocol==="https:"?";Secure":"");
     try {sessionStorage.removeItem(authKey);sessionStorage.removeItem("stevora.oauth.state")}catch{}
@@ -232,6 +232,7 @@
       if(msg.type==="event" && msg.event?.event_type==="state_changed"){
         const e=msg.event.data?.new_state;
         const entityId=msg.event.data?.entity_id;
+        if(entityId&&stateSnapshot?.socket===ws)stateSnapshot.changes.set(entityId,e);
         updateAdaptiveReading(entityId,e);
         if(entityId?.startsWith("automation.")){
           state.readableAutomations=state.readableAutomations.filter(item=>item.entity_id!==entityId);
@@ -450,10 +451,14 @@
   }
   async function loadData() {
     const socket=state.ws,request=++syncSerial;
+    const pendingSnapshot={socket,changes:new Map()};
     try {
       // Get_states is projected by Core to the current user's permissions.
       const [entities,areas,registry,devices,adaptive,coreConfig]=await Promise.all([
-        call({type:"get_states"}),
+        call({type:"get_states"}).then(snapshot=>{
+          if(socket===state.ws&&request===syncSerial)stateSnapshot=pendingSnapshot;
+          return snapshot;
+        }),
         tryCall({type:"config/area_registry/list"},[]),
         tryCall({type:"config/entity_registry/list"},[]),
         tryCall({type:"config/device_registry/list"},[]),
@@ -470,6 +475,8 @@
         (!preferred.pipeline_id && agents.find(agent=>agent.id==="conversation.home_assistant")?.id) || null;
       const manifest=await tryCall({type:"stevora/os/v2/manifest",supported_schema_versions:[2],language:locale},null);
       if(socket!==state.ws||request!==syncSerial)return;
+      const currentEntities=StevoraAdaptive.mergeStateSnapshot(entities,pendingSnapshot.changes);
+      if(stateSnapshot===pendingSnapshot)stateSnapshot=null;
       state.agent=agent||pipeline?.conversation_engine;state.pipeline=pipeline;state.people=Array.isArray(people)?people:[];
       state.stevoraManifest=manifest?.schema_version==="2.0" && manifest.installation_id &&
         Array.isArray(manifest.entities)?manifest:null;
@@ -477,15 +484,15 @@
       state.adaptiveCatalog=state.stevoraManifest && adaptive?.schema_version===2 &&
         StevoraAdaptive.valid(adaptive,state.stevoraManifest.installation_id)?adaptive:null;
       const ids=new Set((state.adaptiveCatalog?.capabilities||[]).map(item=>item.entity_id));
-      state.adaptiveStates=new Map((Array.isArray(entities)?entities:[])
+      state.adaptiveStates=new Map(currentEntities
         .filter(entity=>ids.has(entity.entity_id)).map(entity=>[entity.entity_id,entity]));
       const activeCategory=state.view.startsWith("system:")?state.view.slice(7):
         ["lighting","climate"].includes(state.view) && state.adaptiveCatalog ? state.view : null;
       if(activeCategory && !StevoraAdaptive.categories(state.adaptiveCatalog).has(activeCategory))state.view="devices";
       const readable=new Set((state.stevoraManifest?.entities||[]).map(e=>e.entity_id));
-      state.entities=(Array.isArray(entities)?entities:[])
+      state.entities=currentEntities
         .filter(e=>readable.has(e.entity_id)&&!backlight(e));
-      state.readableAutomations=(Array.isArray(entities)?entities:[])
+      state.readableAutomations=currentEntities
         .filter(entity=>entity.entity_id.startsWith("automation."));
       state.areas=Array.isArray(areas)?areas:[];
       state.registry=Array.isArray(registry)?registry:[];
@@ -509,7 +516,8 @@
       if(socket!==state.ws||request!==syncSerial)return;
       renderContent();
       document.dispatchEvent(new Event("stevora-device-update"));
-    } catch(err){notice(formatError(err),true);renderContent()}
+    } catch(err){if(socket===state.ws&&request===syncSerial){notice(formatError(err),true);renderContent()}}
+    finally{if(stateSnapshot===pendingSnapshot)stateSnapshot=null;}
   }
   async function loadAdmin(view) {
     if(!state.admin)return;

@@ -157,5 +157,14 @@ const StevoraAdaptive = (() => {
     return '<div class="cards">'+items.map(item=>tile(item,states,locale,stateLabel,customIcon)).join("")+'</div>';
   }
 
-  return {API, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
+  function mergeStateSnapshot(snapshot, changes) {
+    const rows = new Map((Array.isArray(snapshot) ? snapshot : []).map(item => [item.entity_id, item]));
+    for (const [id, value] of changes) {
+      if (value) rows.set(id, value);
+      else rows.delete(id);
+    }
+    return [...rows.values()];
+  }
+
+  return {API, mergeStateSnapshot, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
 })();

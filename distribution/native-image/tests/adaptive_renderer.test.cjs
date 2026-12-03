@@ -106,3 +106,15 @@ test("consumes the shared v2 fixture with climate, energy and a scoped advanced 
   assert.equal(snapshot.climate[0].zones[0].controller_id, "registry:air");
   assert.ok(!ui.rows(snapshot, null, "", "", "en").some(item => item.advanced_child));
 });
+
+test("new events replace or remove states during a reconnect snapshot", () => {
+  const snapshot = [{entity_id:"light.hall",state:"off"}, {entity_id:"switch.removed",state:"on"}];
+  const changes = new Map([
+    ["light.hall", {entity_id:"light.hall",state:"on"}],
+    ["switch.removed", null],
+    ["sensor.new", {entity_id:"sensor.new",state:"45"}],
+  ]);
+  assert.deepEqual(ui.mergeStateSnapshot(snapshot, changes), [
+    {entity_id:"light.hall",state:"on"}, {entity_id:"sensor.new",state:"45"},
+  ]);
+});
