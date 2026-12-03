@@ -842,7 +842,10 @@
         return;
       }
       if(reply.reset_required)records=[];
-      records=records.concat(reply.events).slice(-20);
+      const events=reply.snapshot
+        ? reply.events.filter(event=>Object.hasOwn(reply.snapshot,event.entity_id))
+        : reply.events;
+      records=records.concat(events).slice(-20);
       cursor=reply.cursor;
       if(!reply.has_more)break;
     }

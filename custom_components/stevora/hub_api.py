@@ -38,6 +38,13 @@ def _visible(hass, entry, user):
     return manifest, {entity["entity_id"] for entity in manifest["entities"]}
 
 
+def _state_snapshot(hass, ids):
+    return {
+        item.entity_id: item.state for item in hass.states.async_all()
+        if item.entity_id in ids
+    }
+
+
 @websocket_api.websocket_command({"type": "stevora/hub/status"})
 @websocket_api.async_response
 async def hub_status(hass, connection, msg):
@@ -45,8 +52,8 @@ async def hub_status(hass, connection, msg):
     if hub is None:
         return
     manifest, ids = _visible(hass, entry, connection.user)
-    current = {item.entity_id: item for item in hass.states.async_all() if item.entity_id in ids}
-    unavailable = sum(1 for state in current.values() if state.state in ("unavailable", "unknown"))
+    current = _state_snapshot(hass, ids)
+    unavailable = sum(state in ("unavailable", "unknown") for state in current.values())
     connection.send_result(msg["id"], {
         "installation_id": entry.entry_id,
         "hub_version": HUB_VERSION,
@@ -62,6 +69,8 @@ async def hub_status(hass, connection, msg):
         },
         "capabilities": {
             "event_history": True,
+            "event_recovery": True,
+            "recovery_snapshot": True,
             "local_notifications": True,
             "scene_directory": True,
             "automation_directory": True,
@@ -112,8 +121,17 @@ async def recover_hub_events(hass, connection, msg):
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
     _, ids = _visible(hass, entry, connection.user)
-    scope = sha256(json.dumps([entry.entry_id, connection.user.id, sorted(ids)]).encode()).hexdigest()
-    page = hub.recover_events(ids, scope, msg.get("cursor"), msg["limit"])
+    user = connection.user
+    controlled = sorted(entity_id for entity_id in ids
+                        if user.is_admin or user.permissions.check_entity(entity_id, POLICY_CONTROL))
+    scope = sha256(json.dumps([entry.entry_id, user.id, user.is_admin, sorted(ids), controlled])
+                   .encode()).hexdigest()
+    cursor = msg.get("cursor")
+    page = hub.recover_events(ids, scope, cursor, msg["limit"])
+    # The hub captures its journal watermark and this snapshot in one event-loop turn.
+    # History may contain earlier values and must never be replayed over the snapshot.
+    if cursor is None or page["reset_required"]:
+        page["snapshot"] = _state_snapshot(hass, ids)
     connection.send_result(msg["id"], {"schema_version": 2, "installation_id": entry.entry_id, **page})
 
 

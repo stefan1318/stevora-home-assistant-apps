@@ -17,7 +17,7 @@ from uuid import uuid4
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
-HUB_VERSION = "1.0.0-beta.1"
+HUB_VERSION = "2.9"
 STORAGE_VERSION = 1
 SETTINGS_SCHEMA = 2
 JOURNAL_SIZE = 250

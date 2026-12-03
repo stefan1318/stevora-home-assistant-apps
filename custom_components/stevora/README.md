@@ -32,6 +32,7 @@ All commands require an authenticated HA WebSocket connection:
 | --- | --- | --- |
 | `stevora/hub/status` | authenticated user | Installation ID, running module status and user's visible entity counts |
 | `stevora/hub/events` | authenticated user | Bounded, scoped recent event list and local alerts |
+| `stevora/os/v2/hub/events` | authenticated user | Scoped, paginated Hub 2.9 journal recovery and a current state snapshot on initial load and reset |
 | `stevora/hub/scenes` | authenticated user | Read-permission scoped scenes/scripts/automations; HA control permission marked for scene affordances |
 | `stevora/hub/config/get` | administrator | Read persisted local Hub preferences and revision |
 | `stevora/hub/config/update` | administrator | Compare-and-swap revision update of Hub preferences |
@@ -143,3 +144,20 @@ HA acceptance must test scene permissions, event bus, module on/off,
 config persistence, independent homes, mobile clients and reliable
 backup/restore. Require explicit owner acceptance before any production
 merge or Dunav installation.
+
+
+### Hub 2.9 recovery
+
+Send `schema_version: 2` and the negotiated `installation_id` to
+`stevora/os/v2/hub/events`. To advance the journal, send the last returned
+`cursor` unchanged and continue while `has_more` is true. Keep cursors scoped
+to one installation and authenticated account.
+
+On initial load and on `reset_required`, the result includes `snapshot`, a
+map from currently readable entity IDs to current state strings. On reset,
+discard the old activity cache and use the fresh snapshot. The accompanying
+events remain history and their values must never replace current state.
+Account, read/control permissions, journal restarts and expired cursors can
+invalidate a cursor. Reset responses apply the permissions of the current
+request before returning any data. The live Home Assistant subscription
+continues to supply complete entity attributes and subsequent state updates.

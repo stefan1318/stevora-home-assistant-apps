@@ -40,7 +40,7 @@ class Hub:
         return {
             "events": self.events_for(allowed, limit),
             "cursor": {"scope": scope, "epoch": "fixture", "seq": 2},
-            "reset_required": cursor is not None and cursor["scope"] != scope,
+            "reset_required": cursor is not None and (cursor["scope"] != scope or cursor["epoch"] != "fixture"),
             "has_more": False,
         }
     def notifications_for(self, allowed, limit=20):
@@ -83,7 +83,7 @@ class HubApiTests(unittest.TestCase):
                 build_manifest=lambda hass, entry: {"entities": [
                     {"entity_id": "light.public"}, {"entity_id": "light.secret"}], "rooms": [{"id": "test"}]}),
             "stevora_hub_api_pkg.home_hub": mod("stevora_hub_api_pkg.home_hub",
-                DEFAULT_DOMAINS=("light", "fan"), HUB_VERSION="1.0.0-beta.1"),
+                DEFAULT_DOMAINS=("light", "fan"), HUB_VERSION="2.9"),
             "stevora_hub_api_pkg.modules": mod("stevora_hub_api_pkg.modules",
                 describe_modules=lambda hass, entry: {"home_hub": {"status": "active"}}),
             "stevora_hub_api_pkg.permissions": mod("stevora_hub_api_pkg.permissions",
@@ -135,6 +135,8 @@ class HubApiTests(unittest.TestCase):
 
     def test_read_only_status_filters_counts(self):
         data = self.call(self.api.hub_status)
+        self.assertEqual(data["hub_version"], "2.9")
+        self.assertTrue(data["capabilities"]["recovery_snapshot"])
         self.assertEqual(data["metrics"]["visible_entities"], 1)
         self.assertEqual(data["metrics"]["unavailable_entities"], 0)
         self.assertEqual(data["metrics"]["notifications"], 1)
@@ -157,6 +159,31 @@ class HubApiTests(unittest.TestCase):
         response = self.call(handler, installation_id="independent-home", limit=10, cursor=response["cursor"])
         self.assertTrue(response["reset_required"])
         self.assertEqual(response["events"], [])
+
+    def test_epoch_reset_returns_fresh_snapshot_instead_of_event_state(self):
+        handler = self.api.recover_hub_events
+        initial = self.call(handler, installation_id="independent-home", limit=10)
+        self.assertEqual(initial["snapshot"], {"light.public": "on"})
+        page = self.call(handler, installation_id="independent-home", limit=10, cursor=initial["cursor"])
+        self.assertNotIn("snapshot", page)
+        cursor = {**initial["cursor"], "epoch": "previous-process"}
+        page = self.call(handler, installation_id="independent-home", limit=10, cursor=cursor)
+        self.assertTrue(page["reset_required"])
+        self.assertEqual(page["snapshot"], {"light.public": "on"})
+
+    def test_same_account_permission_changes_reset_and_remove_revoked_entities(self):
+        handler = self.api.recover_hub_events
+        options = {"installation_id": "independent-home", "limit": 10}
+        initial = self.call(handler, **options)
+        self.connection.user = User(read={"light.public"}, control={"light.public"})
+        changed = self.call(handler, cursor=initial["cursor"], **options)
+        self.assertTrue(changed["reset_required"])
+        self.assertEqual(changed["snapshot"], {"light.public": "on"})
+        self.connection.user = User(read={"light.secret"})
+        restricted = self.call(handler, cursor=changed["cursor"], **options)
+        self.assertTrue(restricted["reset_required"])
+        self.assertEqual(restricted["snapshot"], {"light.secret": "unavailable"})
+        self.assertEqual([row["entity_id"] for row in restricted["events"]], ["light.secret"])
 
     def test_scenes_respect_ha_read_and_control_permissions(self):
         data = self.call(self.api.hub_scenes)
