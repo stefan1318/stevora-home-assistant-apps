@@ -850,7 +850,9 @@
     const recent=activity?.length?'<section class="panel"><h2>'+esc(tr("Последни събития","Recent activity"))+
       '</h2><ol>'+activity.map(event=>{
         const item=deviceProfile(event.entity_id);
-        return item?'<li>'+esc(item.name+" · "+consumerState(event.state,tr)+" · "+updateDate(event.at))+'</li>':"";
+        const value=event.state?consumerState(event.state,tr):event.kind==="unavailable"?
+          tr("Недостъпно","Unavailable"):event.kind==="recovered"?tr("Възстановено","Recovered"):tr("Промяна","Changed");
+        return item?'<li>'+esc(item.name+" · "+value+" · "+updateDate(event.at))+'</li>':"";
       }).join("")+'</ol></section>':"";
     return hdr("STEVORA "+t("home"))+energyShortcut+recent+
     '<div class="metrics">'+stat(tr("Записи","Entities"),state.entities.length)+stat(tr("Достъпни записи","Available entities"),available)+

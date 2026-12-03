@@ -13,12 +13,14 @@ SOURCE = Path(__file__).resolve().parents[2] / "custom_components/stevora/home_h
 
 class Store:
     data = {}
-    def __init__(self, hass, version, key):
+    def __init__(self, hass, version, key, **options):
         self.key = key
     async def async_load(self):
         return self.data.get(self.key)
     async def async_save(self, data):
         self.data[self.key] = data.copy()
+    def async_delay_save(self, produce, delay):
+        self.data[self.key] = produce()
 
 
 class Bus:
@@ -44,8 +46,11 @@ class HomeHubRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         storage = types.ModuleType("homeassistant.helpers.storage")
         storage.Store = Store
+        core = types.ModuleType("homeassistant.core")
+        core.callback = lambda function: function
         with patch.dict(sys.modules, {
             "homeassistant": types.ModuleType("homeassistant"),
+            "homeassistant.core": core,
             "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
             "homeassistant.helpers.storage": storage,
         }):
@@ -117,6 +122,21 @@ class HomeHubRuntimeTests(unittest.TestCase):
         asyncio.run(hub.async_stop())
         asyncio.run(hub.async_start())
         self.assertTrue(hub.recover_events({"light.public"}, "scope-a", second["cursor"])["reset_required"])
+
+    def test_private_journal_retains_metadata_without_values_across_full_recreation(self):
+        hub = self.Hub(self.hass, self.entry)
+        asyncio.run(hub.async_start())
+        self.bus.send("sensor.power", "123", "456")
+        before = hub.recover_events({"sensor.power"}, "scope", None)
+        reloaded = self.Hub(self.hass, self.entry)
+        asyncio.run(reloaded.async_start())
+        page = reloaded.recover_events({"sensor.power"}, "scope", before["cursor"])
+        self.assertTrue(page["reset_required"])
+        self.assertEqual([row["seq"] for row in page["events"]], [1])
+        self.assertNotIn("state", page["events"][0])
+        self.assertEqual(reloaded.recover_events(set(), "subset", None)["events"], [])
+        asyncio.run(reloaded.async_configure(1, {"track_events": False}))
+        self.assertEqual(Store.data[reloaded._journal.key]["events"], [])
 
     def test_recovery_detects_an_expired_cursor(self):
         hub = self.Hub(self.hass, self.entry)

@@ -2,8 +2,8 @@
 
 This component listens to HA state changes; it never powers on, toggles,
 or reconfigures entities. Home Assistant remains the authority for all actions.
-Event history is volatile and bounded. Only administrator-selected preferences
-are stored in HA's local Store under a per-config-entry key.
+The bounded journal stores event metadata in a private local Store. Entity
+values are held in memory; Home Assistant supplies the authoritative states.
 """
 from __future__ import annotations
 
@@ -14,11 +14,15 @@ from datetime import datetime, timezone
 from time import monotonic
 from uuid import uuid4
 
+from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
 HUB_VERSION = "1.0.0-beta.1"
 STORAGE_VERSION = 1
 SETTINGS_SCHEMA = 2
+JOURNAL_SIZE = 250
+JOURNAL_SAVE_DELAY = 15
+EVENT_FIELDS = ("seq", "at", "entity_id", "kind", "severity")
 DEFAULT_DOMAINS = (
     "climate", "light", "switch", "fan", "cover", "lock",
     "media_player", "sensor", "binary_sensor", "scene", "automation",
@@ -57,12 +61,13 @@ class HomeHub:
         self.hass = hass
         self.entry_id = entry.entry_id
         self._store = Store(hass, STORAGE_VERSION, f"stevora.home_hub.{self.entry_id}")
+        self._journal = Store(hass, 1, f"stevora.home_hub.events.{self.entry_id}", private=True, atomic_writes=True)
         self._lock = asyncio.Lock()
         self.settings = deepcopy(DEFAULT_SETTINGS)
         self._unsub = None
         self._started = False
         self._started_at = None
-        self._events = deque(maxlen=250)
+        self._events = deque(maxlen=JOURNAL_SIZE)
         self._next_seq = 1
         self._epoch = None
         self._last_event = {}
@@ -85,7 +90,7 @@ class HomeHub:
                 if isinstance(saved, dict):
                     await self._save_settings(self.settings)
             self._epoch = uuid4().hex
-            self._next_seq = 1
+            self._restore_journal(await self._journal.async_load())
             self._unsub = self.hass.bus.async_listen("state_changed", self._on_state_changed)
             self._started = True
             self._started_at = monotonic()
@@ -97,6 +102,8 @@ class HomeHub:
                 self._unsub()
                 self._unsub = None
             self._last_event.clear()
+            if self._events:
+                await self._journal.async_save(self._journal_snapshot())
             self._events.clear()
 
     async def async_configure(self, expected_revision, patch):
@@ -108,11 +115,43 @@ class HomeHub:
             updated = normalized_settings(merged)
             await self._save_settings(updated)
             self.settings = updated
+            retained = [
+                event for event in self._events
+                if updated["track_events"] and event["entity_id"].partition(".")[0] in updated["tracked_domains"]
+            ]
+            if len(retained) != len(self._events) or not updated["track_events"]:
+                self._events.clear()
+                self._events.extend(retained)
+                self._epoch = uuid4().hex
+                await self._journal.async_save(self._journal_snapshot())
             return deepcopy(updated)
 
     async def _save_settings(self, settings):
         await self._store.async_save({"schema_version": SETTINGS_SCHEMA, "settings": settings})
 
+    def _journal_snapshot(self):
+        return {"events": [{key: event[key] for key in EVENT_FIELDS} for event in self._events]}
+
+    def _restore_journal(self, stored):
+        self._events.clear()
+        self._next_seq = 1
+        rows = stored.get("events") if isinstance(stored, dict) else None
+        if not isinstance(rows, list) or not self.settings["track_events"]:
+            return
+        for row in rows[-JOURNAL_SIZE:]:
+            if (not isinstance(row, dict) or type(row.get("seq")) is not int
+                    or not self._next_seq <= row["seq"] < (1 << 53)
+                    or any(not isinstance(row.get(key), str) for key in EVENT_FIELDS[1:])):
+                continue
+            domain, _, name = row["entity_id"].partition(".")
+            if not name or domain not in self.settings["tracked_domains"]:
+                continue
+            if row["kind"] not in {"changed", "unavailable", "recovered"} or row["severity"] not in {"info", "warning"}:
+                continue
+            self._events.append({key: row[key] for key in EVENT_FIELDS})
+            self._next_seq = row["seq"] + 1
+
+    @callback
     def _on_state_changed(self, event):
         if not self._started or not self.settings["track_events"]:
             return
@@ -159,6 +198,7 @@ class HomeHub:
             "state": str(new_value)[:80],
         })
         self._next_seq += 1
+        self._journal.async_delay_save(self._journal_snapshot, JOURNAL_SAVE_DELAY)
 
     def events_for(self, visible_entity_ids, limit=40, since=0):
         allowed = set(visible_entity_ids)
