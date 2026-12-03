@@ -841,6 +841,20 @@
         hubActivity=null;
         return;
       }
+      const next=reply.cursor;
+      if(typeof next.epoch!=="string"||typeof next.scope!=="string"||!Number.isSafeInteger(next.seq)||next.seq<0){
+        hubActivity=null;
+        return;
+      }
+      if(cursor){
+        const sameScope=next.epoch===cursor.epoch&&next.scope===cursor.scope;
+        const repeated=sameScope&&next.seq===cursor.seq;
+        if((reply.reset_required&&repeated)||(!reply.reset_required&&(!sameScope||next.seq<cursor.seq))||
+            (reply.has_more&&repeated)){
+          hubActivity=null;
+          return;
+        }
+      }
       if(reply.reset_required)records=[];
       const events=reply.snapshot
         ? reply.events.filter(event=>Object.hasOwn(reply.snapshot,event.entity_id))
