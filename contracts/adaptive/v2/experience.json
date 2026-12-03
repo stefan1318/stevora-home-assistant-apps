@@ -1,0 +1,316 @@
+{
+  "schema_version": 2,
+  "installation_id": "fixture-home-a",
+  "language": "en",
+  "rooms": [
+    {
+      "id": "workroom",
+      "name": "Workroom"
+    },
+    {
+      "id": "utility",
+      "name": "Utility"
+    }
+  ],
+  "devices": [
+    {
+      "id": "device:meter",
+      "area_ids": [
+        "utility"
+      ],
+      "capability_ids": [
+        "registry:meter"
+      ],
+      "availability": "available"
+    },
+    {
+      "id": "device:relay",
+      "area_ids": [
+        "workroom"
+      ],
+      "capability_ids": [
+        "registry:relay",
+        "registry:child"
+      ],
+      "availability": "available"
+    },
+    {
+      "id": "device:zone",
+      "area_ids": [
+        "workroom"
+      ],
+      "capability_ids": [
+        "registry:air"
+      ],
+      "availability": "available"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "registry:air",
+      "entity_id": "climate.fixture",
+      "device_id": "device:zone",
+      "area_id": "workroom",
+      "semantic_type": "climate",
+      "device_class": null,
+      "state_class": null,
+      "unit": null,
+      "diagnostic": false,
+      "configuration": false,
+      "availability": "available",
+      "read_only": false,
+      "measurements": [
+        "state"
+      ],
+      "names": {
+        "bg": "Устройство",
+        "en": "Device"
+      },
+      "icon": "",
+      "layout": "compact",
+      "actions": [
+        {
+          "id": "temperature",
+          "service": "climate.set_temperature",
+          "parameters": {
+            "temperature": {
+              "type": "number",
+              "min": 16,
+              "max": 26,
+              "step": 1
+            }
+          },
+          "labels": {
+            "en": "Setpoint",
+            "bg": "Зададена температура"
+          },
+          "confirmation_required": true
+        }
+      ],
+      "classification": {
+        "category": "climate",
+        "source": "ha_domain",
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "registry:meter",
+      "entity_id": "sensor.fixture",
+      "device_id": "device:meter",
+      "area_id": "utility",
+      "semantic_type": "sensor",
+      "device_class": "power",
+      "state_class": null,
+      "unit": "W",
+      "diagnostic": false,
+      "configuration": false,
+      "availability": "available",
+      "read_only": true,
+      "measurements": [
+        "state"
+      ],
+      "names": {
+        "bg": "Устройство",
+        "en": "Device"
+      },
+      "icon": "",
+      "layout": "compact",
+      "actions": [],
+      "classification": {
+        "category": "energy",
+        "source": "ha_device_class",
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "registry:relay",
+      "entity_id": "switch.fixture",
+      "device_id": "device:relay",
+      "area_id": "workroom",
+      "semantic_type": "switch",
+      "device_class": null,
+      "state_class": null,
+      "unit": null,
+      "diagnostic": false,
+      "configuration": false,
+      "availability": "available",
+      "read_only": true,
+      "measurements": [
+        "state"
+      ],
+      "names": {
+        "bg": "Устройство",
+        "en": "Device"
+      },
+      "icon": "",
+      "layout": "compact",
+      "actions": [],
+      "classification": {
+        "category": "general",
+        "source": "fallback",
+        "confidence": "unknown"
+      }
+    },
+    {
+      "id": "registry:child",
+      "entity_id": "light.fixture_backlight",
+      "device_id": "device:relay",
+      "area_id": "workroom",
+      "semantic_type": "light",
+      "advanced_child": "backlight",
+      "device_class": null,
+      "state_class": null,
+      "unit": null,
+      "diagnostic": false,
+      "configuration": true,
+      "availability": "available",
+      "read_only": false,
+      "measurements": [
+        "state"
+      ],
+      "names": {
+        "bg": "Устройство",
+        "en": "Device"
+      },
+      "icon": "",
+      "layout": "compact",
+      "actions": [
+        {
+          "id": "turn_on",
+          "service": "light.turn_on",
+          "parameters": {},
+          "labels": {
+            "en": "Turn on",
+            "bg": "Включи"
+          },
+          "confirmation_required": true
+        },
+        {
+          "id": "turn_off",
+          "service": "light.turn_off",
+          "parameters": {},
+          "labels": {
+            "en": "Turn off",
+            "bg": "Изключи"
+          },
+          "confirmation_required": true
+        }
+      ],
+      "classification": {
+        "category": "lighting",
+        "source": "ha_domain",
+        "confidence": "high"
+      }
+    }
+  ],
+  "systems": [
+    {
+      "id": "climate:device:zone",
+      "category": "climate",
+      "labels": {
+        "en": "Climate",
+        "bg": "Климатизация"
+      },
+      "device_ids": [
+        "device:zone"
+      ],
+      "area_ids": [
+        "workroom"
+      ],
+      "capability_ids": [
+        "registry:air"
+      ],
+      "availability": "available"
+    },
+    {
+      "id": "energy:device:meter",
+      "category": "energy",
+      "labels": {
+        "en": "Energy",
+        "bg": "Енергия"
+      },
+      "device_ids": [
+        "device:meter"
+      ],
+      "area_ids": [
+        "utility"
+      ],
+      "capability_ids": [
+        "registry:meter"
+      ],
+      "availability": "available"
+    },
+    {
+      "id": "general:device:relay",
+      "category": "general",
+      "labels": {
+        "en": "Devices",
+        "bg": "Устройства"
+      },
+      "device_ids": [
+        "device:relay"
+      ],
+      "area_ids": [
+        "workroom"
+      ],
+      "capability_ids": [
+        "registry:relay"
+      ],
+      "availability": "available"
+    }
+  ],
+  "navigation": [
+    {
+      "id": "category:climate",
+      "template": "capability_grid",
+      "category": "climate",
+      "labels": {
+        "en": "Climate",
+        "bg": "Климатизация"
+      },
+      "capability_ids": [
+        "registry:air"
+      ]
+    },
+    {
+      "id": "category:energy",
+      "template": "capability_grid",
+      "category": "energy",
+      "labels": {
+        "en": "Energy",
+        "bg": "Енергия"
+      },
+      "capability_ids": [
+        "registry:meter"
+      ]
+    },
+    {
+      "id": "category:general",
+      "template": "capability_grid",
+      "category": "general",
+      "labels": {
+        "en": "Devices",
+        "bg": "Устройства"
+      },
+      "capability_ids": [
+        "registry:relay"
+      ]
+    }
+  ],
+  "climate": [
+    {
+      "id": "climate:device:zone",
+      "category": "climate",
+      "system_capability_ids": [],
+      "zones": [
+        {
+          "id": "registry:air",
+          "area_id": "workroom",
+          "controller_id": "registry:air",
+          "observation_ids": []
+        }
+      ]
+    }
+  ],
+  "revision": "f475c513a026763a5d817e0699f09488090ec1a8b32bf41756bd7702bde18a33"
+}

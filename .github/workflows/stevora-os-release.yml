@@ -1,0 +1,212 @@
+name: Publish signed STEVORA OS releases
+on:
+  push:
+    tags: ['stevora-os-lab-v*']
+  workflow_dispatch:
+    inputs:
+      validate_existing_lab_utm:
+        description: Run QEMU on the retained UTM image from LAB run 47063444733
+        type: boolean
+        default: false
+      publish_existing_lab:
+        description: Publish verified 1.3.0 LAB artifacts from run 47063444733
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: publish-stevora-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate-existing-lab-utm:
+    if: github.event_name == 'workflow_dispatch' && inputs.validate_existing_lab_utm && github.ref_name == 'codex/unified-nextgen-os'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 46a9480f7a4720ce7aa77437ea87c8919e7e5826
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47063444733
+          name: UTM-ARM64-BUILD-ONLY
+          path: release
+      - name: Verify the retained image and run required QEMU smoke
+        env:
+          QEMU_BOOT_ATTEMPTS: 300
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 qemu-utils
+          disk=release/stevora-native-dev4-utm-arm64.qcow2
+          sha256sum "$disk.xz"
+          xz -dk "$disk.xz"
+          qemu-img check -f qcow2 "$disk"
+          bash distribution/native-image/scripts/qemu-smoke.sh "$disk" aarch64 boot-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-lab-utm-qemu-logs
+          path: boot-logs/
+  version:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.validate_existing_lab_utm && !inputs.publish_existing_lab)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify administrator approval and selected version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVER: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" != stevora-os-v0.0.0
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$APPROVER/permission" --jq .permission)
+          test "$permission" = admin
+      - run: '[[ "$GITHUB_REF_NAME" =~ ^stevora-os-(lab-)?v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]'
+  publisher-certificate:
+    needs: version
+    runs-on: ubuntu-24.04
+    environment: stevora-os-release
+    steps:
+      - name: Export the public publisher certificate
+        env:
+          PUBLISHER_CERT: ${{ secrets.STEVORA_RAUC_CERT_PEM }}
+        run: |
+          printf '%s\n' "${PUBLISHER_CERT:?missing release certificate}" |
+            openssl x509 -out publisher.pem
+          openssl x509 -in publisher.pem -checkend 0 -noout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-publisher-certificate
+          path: publisher.pem
+          if-no-files-found: error
+  pi:
+    needs: publisher-certificate
+    uses: ./.github/workflows/stevora-os-native-rpi4-build.yml
+  utm:
+    needs: publisher-certificate
+    permissions:
+      contents: write
+    uses: ./.github/workflows/stevora-os-native-utm-build.yml
+  ova:
+    if: '!startsWith(github.ref, ''refs/tags/stevora-os-lab-v'')'
+    needs: publisher-certificate
+    uses: ./.github/workflows/stevora-os-native-integrated-build.yml
+  publish:
+    needs: [pi, utm, ova]
+    if: >-
+      !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.publish_existing_lab &&
+      !inputs.validate_existing_lab_utm && github.ref_name == 'codex/unified-nextgen-os') ||
+      (needs.pi.result == 'success' && needs.utm.result == 'success' &&
+      (needs.ova.result == 'success' ||
+       (startsWith(github.ref, 'refs/tags/stevora-os-lab-v') && needs.ova.result == 'skipped'))))
+    runs-on: ubuntu-24.04
+    environment: stevora-os-release
+    env:
+      RELEASE_TAG: ${{ inputs.publish_existing_lab && 'stevora-os-lab-v1.3.0' || github.ref_name }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify administrator, source tag and successful QEMU recovery
+        if: inputs.publish_existing_lab
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVER: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$APPROVER/permission" --jq .permission)" = admin
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = 46a9480f7a4720ce7aa77437ea87c8919e7e5826
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47100202464" --jq '[.conclusion,.head_sha,.workflow_id]|@tsv')" = "$(printf 'success\td89f94e9850c6149567d376a41c62fc368b9a6a5\t433775913')"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15708716441" --jq '[.digest,.workflow_run.id,.expired]|@tsv')" = "$(printf 'sha256:54641821e006b584c28c15f19b3b617e2212d2ecec530037211fd573ec871c31\t47063444733\tfalse')"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.publish_existing_lab && '46a9480f7a4720ce7aa77437ea87c8919e7e5826' || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: publisher-input-*
+          github-token: ${{ inputs.publish_existing_lab && github.token || '' }}
+          run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-publisher-certificate
+          github-token: ${{ inputs.publish_existing_lab && github.token || '' }}
+          run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
+          path: publisher-certificate
+      - run: sudo apt-get update -qq && sudo apt-get install -y rauc
+      - name: Sign and verify the target bundles
+        env:
+          PUBLISHER_KEY: ${{ secrets.STEVORA_RAUC_KEY_PEM }}
+        run: |
+          export PUBLISHER_CERT="$(cat publisher-certificate/publisher.pem)"
+          targets=(rpi4_64 generic_aarch64)
+          if [[ "$RELEASE_TAG" != stevora-os-lab-v* ]]; then targets+=(ova); fi
+          bash distribution/native-image/scripts/sign-release.sh inputs signed "${targets[@]}"
+      - name: Collect boot-tested UTM image for unified LAB release
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1","stevora-os-lab-v1.3.2"]'), env.RELEASE_TAG)
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.publish_existing_lab && 'UTM-ARM64-BUILD-ONLY' || 'STEVORA-OS-Dev4-UTM-ARM64-QEMU-PASS' }}
+          github-token: ${{ inputs.publish_existing_lab && github.token || '' }}
+          run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
+          path: unified-images/utm
+      - name: Collect Raspberry Pi 4 image for unified LAB release
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1","stevora-os-lab-v1.3.2"]'), env.RELEASE_TAG)
+        uses: actions/download-artifact@v4
+        with:
+          name: STEVORA-OS-Dev4-RPi4-ARM64-BUILD-ONLY
+          github-token: ${{ inputs.publish_existing_lab && github.token || '' }}
+          run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
+          path: unified-images/pi
+      - name: Verify unified LAB inputs and write feed provenance
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1","stevora-os-lab-v1.3.2"]'), env.RELEASE_TAG)
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          utm=(unified-images/utm/*.qcow2.xz)
+          pi=(unified-images/pi/*.img.xz)
+          test "${#utm[@]}" -eq 1
+          test "${#pi[@]}" -eq 1
+          cp "${utm[0]}" signed/stevora-os-generic_aarch64.qcow2.xz
+          cp "${pi[0]}" signed/stevora-os-rpi4_64.img.xz
+          git rev-parse HEAD > signed/source-commit.txt
+          openssl x509 -in publisher-certificate/publisher.pem -noout -fingerprint -sha256 > signed/publisher-fingerprint.txt
+          GITHUB_REF_NAME="$RELEASE_TAG" python3 distribution/native-image/scripts/lab-release-manifest.py create signed
+      - name: Generate release checksums
+        run: |
+          cd signed
+          shopt -s nullglob
+          sha256sum *.raucb *.xz > SHA256SUMS.txt
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          flags=()
+          if [[ "$RELEASE_TAG" == stevora-os-lab-v* ]]; then flags+=(--prerelease); fi
+          assets=(signed/*.raucb signed/*.xz signed/SHA256SUMS.txt)
+          if [[ "$RELEASE_TAG" == stevora-os-lab-v1.3.[012] ]]; then
+            assets+=(signed/release-manifest.json signed/source-commit.txt signed/publisher-fingerprint.txt)
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" --title "$RELEASE_TAG" --generate-notes
+      - name: Confirm both LAB targets are visible in the actual OTA feed
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1","stevora-os-lab-v1.3.2"]'), env.RELEASE_TAG)
+        run: |
+          set -euo pipefail
+          for attempt in {1..8}; do
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" -o "$RUNNER_TEMP/feed.json" &&
+                GITHUB_REF_NAME="$RELEASE_TAG" python3 distribution/native-image/scripts/lab-release-manifest.py verify signed "$RUNNER_TEMP/feed.json"; then
+              exit 0
+            fi
+            if (( attempt < 8 )); then sleep 15; fi
+          done
+          exit 1
