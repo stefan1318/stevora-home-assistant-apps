@@ -4,8 +4,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
-| OS 1.3.0 | `codex/unified-nextgen-os` | [`fb909280741279e8d1cc2e11687fd0462605a1b1`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/fb909280741279e8d1cc2e11687fd0462605a1b1) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
-| Android 2.3.0 | `codex/unified-nextgen-android` | [`7b65a42fff0a8aae2a52310ea918e690537c98bd`](https://github.com/stefan1318/Ha_android/commit/7b65a42fff0a8aae2a52310ea918e690537c98bd) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
+| OS 1.3.0 | `codex/unified-nextgen-os` | [`c23724c4c59241658e190674fe8a4888f67392a8`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/c23724c4c59241658e190674fe8a4888f67392a8) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
+| Android 2.3.0 | `codex/unified-nextgen-android` | [`aab27290d30429dd40b8c05a5b1d527e2a222248`](https://github.com/stefan1318/Ha_android/commit/aab27290d30429dd40b8c05a5b1d527e2a222248) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
 | iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
@@ -26,19 +26,22 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Hub pagination. Android drains pending pages promptly and rejects invalid continuation cursors. The native web UI rejects stale, repeated continuation or cross-scope cursors. Android STEVORA JVM tests, 11 Node tests and the Chromium adaptive flow passed. No final release pipeline was dispatched.
 
+- Hub settings now request private atomic writes. A regression test proves that an unflushed journal tail is not fabricated after restart and that the epoch reset invalidates the old cursor. OS 115 Python tests passed.
+- #47 Wall Panel diagnostics use a vendor adapter probe contract for LED, RS485, PoE and DSP. Without an adapter these are SDK dependent. A failing adapter does not hide working platform capabilities. Android 50 STEVORA and Assist service tests passed. iOS Swift contracts and both signing settings checks passed.
+
 ## PARTIAL
 
 - Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
-- [#47](https://github.com/stefan1318/stevora-home-assistant-apps/issues/47). Panel registration, protected kiosk/PIN, scoped commands and foreground wakeword behavior exist. Dedicated Wall Panel background microphone ownership, wakeword across restart and device-level validation of multi-panel coordination remain open. OEM adapters for LED, serial/RS485 and other optional hardware still need implementation or verified device-specific support.
+- [#47](https://github.com/stefan1318/stevora-home-assistant-apps/issues/47). Panel registration, protected kiosk/PIN, scoped commands and foreground wakeword behavior exist. Background microphone software is in Android commit `f16d7ff`. Wakeword after reboot and multi-panel coordination need device acceptance. LED, RS485, PoE and DSP vendor capabilities remain SDK dependent.
 - Full #44–47 acceptance remains open, including all applicable UI regression checks, restoration, and versioned 1.3.0 release acceptance.
 
 ## TODO
 
 - Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
-- Wire approved Wall Panel scope into the Android Assist lifecycle in `AssistVoiceInteractionService`. Cover opt-in, permission revocation, contention with foreground capture, screen-state and restart transitions before physical acceptance.
-- Complete applicable UI audit and recovery checks from #44 and optional hardware adapters and fallback tests from #47.
+- Android `AssistVoiceInteractionService` already implements the approved background panel path. Physical verification is listed below.
+- Continue the #44 P1 backup metadata in `distribution/native-image/web/app.js` (`backupView`). Add a browser fixture for destination and size metadata, and cover the supported restore route. Complete the remaining audit and recovery checks before final release dispatch.
 
-## BLOCKED / external acceptance
+## PENDING OWNER TESTS
 
 - Device Owner, wakeword with the screen off/reboot, and OEM checks require a provisioned physical Android device for final acceptance. The absence of that device does not block software implementation.
 - No OTA publication has been attempted for 1.3.0. The official `.github/workflows/stevora-os-release.yml` is registered and active. The authorized `stevora-os-lab-v1.3.0` tag path uses the existing administrator check and publisher credentials, builds both target images, signs and verifies bundles, and verifies the published assets in the same LAB feed used by Update Center. UTM QEMU smoke and Pi 4 build are part of the workflow. Physical boot and rollback remain separate checks. Wait for CODE COMPLETE before creating the tag.
