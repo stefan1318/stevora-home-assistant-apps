@@ -138,6 +138,25 @@ class HomeHubRuntimeTests(unittest.TestCase):
         asyncio.run(reloaded.async_configure(1, {"track_events": False}))
         self.assertEqual(Store.data[reloaded._journal.key]["events"], [])
 
+    def test_unflushed_event_is_not_replayed_after_a_crash(self):
+        hub = self.Hub(self.hass, self.entry)
+        asyncio.run(hub.async_start())
+        self.bus.send("sensor.power", "0", "1")
+        with patch.object(hub._journal, "async_delay_save"):
+            self.bus.send("sensor.power", "1", "2")
+        before = hub.recover_events({"sensor.power"}, "scope", None)
+        self.assertEqual(before["cursor"]["seq"], 2)
+
+        restarted = self.Hub(types.SimpleNamespace(bus=Bus()), self.entry)
+        asyncio.run(restarted.async_start())
+        recovery = restarted.recover_events({"sensor.power"}, "scope", before["cursor"])
+        self.assertTrue(recovery["reset_required"])
+        self.assertEqual([row["seq"] for row in recovery["events"]], [1])
+        self.assertNotEqual(before["cursor"]["epoch"], recovery["cursor"]["epoch"])
+        page = restarted.recover_events({"sensor.power"}, "scope", recovery["cursor"])
+        self.assertFalse(page["reset_required"])
+        self.assertEqual(page["events"], [])
+
     def test_recovery_detects_an_expired_cursor(self):
         hub = self.Hub(self.hass, self.entry)
         asyncio.run(hub.async_start())

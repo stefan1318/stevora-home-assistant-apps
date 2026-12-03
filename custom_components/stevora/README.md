@@ -161,3 +161,9 @@ Account, read/control permissions, journal restarts and expired cursors can
 invalidate a cursor. Reset responses apply the permissions of the current
 request before returning any data. The live Home Assistant subscription
 continues to supply complete entity attributes and subsequent state updates.
+
+The journal is bounded and buffered. A sudden process stop can discard the
+unflushed tail. Every process start assigns a new cursor epoch, so a client
+holding a cursor from the old process receives a reset and the current state
+snapshot. The server never reconstructs events it did not persist. Hub
+configuration is saved separately in a private, atomically written store.

@@ -60,7 +60,10 @@ class HomeHub:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry_id = entry.entry_id
-        self._store = Store(hass, STORAGE_VERSION, f"stevora.home_hub.{self.entry_id}")
+        self._store = Store(
+            hass, STORAGE_VERSION, f"stevora.home_hub.{self.entry_id}",
+            private=True, atomic_writes=True,
+        )
         self._journal = Store(hass, 1, f"stevora.home_hub.events.{self.entry_id}", private=True, atomic_writes=True)
         self._lock = asyncio.Lock()
         self.settings = deepcopy(DEFAULT_SETTINGS)
