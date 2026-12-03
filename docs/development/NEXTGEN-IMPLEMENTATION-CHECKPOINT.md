@@ -4,7 +4,7 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
-| OS 1.3.0 | `codex/unified-nextgen-os` | [`c23724c4c59241658e190674fe8a4888f67392a8`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/c23724c4c59241658e190674fe8a4888f67392a8) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
+| OS 1.3.0 | `codex/unified-nextgen-os` | [`b6823628ce650f37c6a501c76c41c12c6ea2a2da`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/b6823628ce650f37c6a501c76c41c12c6ea2a2da) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
 | Android 2.3.0 | `codex/unified-nextgen-android` | [`aab27290d30429dd40b8c05a5b1d527e2a222248`](https://github.com/stefan1318/Ha_android/commit/aab27290d30429dd40b8c05a5b1d527e2a222248) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
 | iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
@@ -29,6 +29,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 - Hub settings now request private atomic writes. A regression test proves that an unflushed journal tail is not fabricated after restart and that the epoch reset invalidates the old cursor. OS 115 Python tests passed.
 - #47 Wall Panel diagnostics use a vendor adapter probe contract for LED, RS485, PoE and DSP. Without an adapter these are SDK dependent. A failing adapter does not hide working platform capabilities. Android 50 STEVORA and Assist service tests passed. iOS Swift contracts and both signing settings checks passed.
 
+- #44 Backups now display size and known destinations from Supervisor. Chromium passed backup creation, metadata display and presence of the restore route. Actual restore stays under owner acceptance.
+
 ## PARTIAL
 
 - Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
@@ -39,7 +41,7 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
 - Android `AssistVoiceInteractionService` already implements the approved background panel path. Physical verification is listed below.
-- Continue the #44 P1 backup metadata in `distribution/native-image/web/app.js` (`backupView`). Add a browser fixture for destination and size metadata, and cover the supported restore route. Complete the remaining audit and recovery checks before final release dispatch.
+- Continue #44 P1 System controls in `distribution/native-image/web/app.js`. Extend IPv4 configuration confirmation with old and new values and a recovery path, and add valid/invalid IPv4 browser cases before final release dispatch.
 
 ## PENDING OWNER TESTS
 
