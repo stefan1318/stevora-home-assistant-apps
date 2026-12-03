@@ -95,7 +95,7 @@ const StevoraAdaptive = (() => {
       const item=group.featured,state=reading(item,states.get(item.entity_id),"state",locale,stateLabel);
       const glyph=customIcon(item.icon)||icon(item.classification?.category);
       return '<button type="button" class="device-card adaptive-device" data-physical-device="'+
-        esc(group.deviceId)+'" data-capability-card="'+esc(item.id)+'"><span class="tile-icon" aria-hidden="true">'+
+        esc(group.deviceId)+'" data-capability-card="'+esc(item.id)+'" data-live-state="'+liveState(states.get(item.entity_id))+'"><span class="tile-icon" aria-hidden="true">'+
         esc(glyph)+'</span><span><strong>'+esc(group.title)+'</strong><small data-observation="state">'+esc(state)+
         '</small><small>'+group.members.length+' '+(locale==="bg"?"функции и показания":"functions and readings")+
         '</small></span></button>';
@@ -149,11 +149,19 @@ const StevoraAdaptive = (() => {
   };
   const icon = category => icons[category] || icons.general;
 
+  function liveState(snapshot) {
+    const value = snapshot?.state;
+    if (!value || ["unavailable", "unknown"].includes(value)) return "unavailable";
+    if (["on", "open", "playing", "cleaning", "charging"].includes(value) ||
+        ["heating", "cooling", "fan", "drying"].includes(snapshot.attributes?.hvac_action)) return "active";
+    return "idle";
+  }
+
   function tile(item,states,locale,stateLabel,customIcon){
     const state = reading(item,states.get(item.entity_id),"state",locale,stateLabel);
     const glyph = customIcon(item.icon) || icon(item.classification?.category);
     return '<button type="button" class="device-card adaptive-device" data-detail="'
-      +esc(item.entity_id)+'" data-capability-card="'+esc(item.id)+'"><span class="tile-icon" aria-hidden="true">'
+      +esc(item.entity_id)+'" data-capability-card="'+esc(item.id)+'" data-live-state="'+liveState(states.get(item.entity_id))+'"><span class="tile-icon" aria-hidden="true">'
       +esc(glyph)+'</span><span><strong>'+esc(name(item,locale))
       +'</strong><small data-observation="state">'+esc(state)+'</small></span></button>';
   }
@@ -191,5 +199,5 @@ const StevoraAdaptive = (() => {
     return [...rows.values()];
   }
 
-  return {API, deviceSummary, mergeStateSnapshot, valid, categories, rows, reading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
+  return {API, deviceSummary, mergeStateSnapshot, valid, categories, rows, reading, liveState, energyReading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
 })();

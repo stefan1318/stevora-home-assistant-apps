@@ -21,7 +21,7 @@ def asset(directory, name, download_url):
 
 def create(directory):
     repo, tag = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF_NAME"]
-    if tag not in {"stevora-os-lab-v1.3.0", "stevora-os-lab-v1.3.1"}:
+    if tag not in {"stevora-os-lab-v1.3.0", "stevora-os-lab-v1.3.1", "stevora-os-lab-v1.3.2"}:
         raise ValueError("Unexpected LAB release tag")
     url = f"https://github.com/{repo}/releases/download/{tag}"
     targets = {

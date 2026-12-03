@@ -886,11 +886,11 @@
           tr("Недостъпно","Unavailable"):event.kind==="recovered"?tr("Възстановено","Recovered"):tr("Промяна","Changed");
         return item?'<li>'+esc(item.name+" · "+value+" · "+updateDate(event.at))+'</li>':"";
       }).join("")+'</ol></section>':"";
-    return hdr("STEVORA "+t("home"))+energyShortcut+recent+
-    '<div class="metrics">'+inventory+
-      stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
-    '<section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
-    '<section class="panel"><h2>'+esc(t("climate"))+'</h2><div class="cards">'+(climates.slice(0,4).map(card).join("")||empty())+'</div></section>';
+    return '<section class="dashboard-overview">'+hdr("STEVORA "+t("home"))+energyShortcut+
+      '<div class="metrics">'+inventory+stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div></section>'+
+      '<div class="dashboard-body"><section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
+      '<div><section class="panel"><h2>'+esc(t("climate"))+'</h2><div class="cards">'+(climates.slice(0,4).map(card).join("")||empty())+
+      '</div></section>'+recent+'</div></div>';
   }
   function entityScreen(view){
     const domain={lighting:"light",climate:"climate",scenes:"scene",automations:"automation"}[view]||"all";
@@ -1059,14 +1059,14 @@
       '<article class="system-card"><h2>'+esc(k.replace("/","").replace("/"," · "))+'</h2>'+
       (data?.error?'<p role="status">'+esc(data.error)+'</p>':"")+'<dl>'+
       Object.entries(data||{}).filter(([key,val])=>["version","version_latest","update_available","state","healthy","supported","operating_system","hostname","arch","disk_total","disk_used","memory_total","memory_usage","boot","channel","supervisor","status"].includes(key)).map(([key,val])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(typeof val==="object"?JSON.stringify(val):val)+'</dd></div>').join("")+'</dl></article>').join("");
-    return hdr(t("system"))+'<section class="panel"><h2>'+esc(tr("Настройки на дома","Home settings"))+'</h2>'+nativeDeviceManagement()+'</section><section class="panel"><div class="actions">'+
+    return hdr(t("system"))+'<div class="system-view"><section class="panel"><h2>'+esc(tr("Обединено управление","Unified Administration"))+'</h2>'+nativeDeviceManagement()+'</section><section class="panel"><div class="actions">'+
        managementButton("general","Дом и регион","Home & region")+managementButton("network","Мрежа","Network")+
        managementButton("wallPanels","Стенни панели","Wall Panel Manager")+
        managementButton("check","Провери конфигурацията","Check configuration")+managementButton("coreRestart","Рестартирай Core","Restart Core")+
        managementButton("coreUpdate","Обнови Core","Update Core")+managementButton("supervisorUpdate","Обнови Supervisor","Update Supervisor")+
        managementButton("reboot","Рестарт на хоста","Reboot host")+managementButton("shutdown","Изключи хоста","Shut down host")+
        coreSettings("/config/dashboard","Всички настройки на Core","All Core settings")+'</div></section>'+
-       '<div class="alert">'+esc(t("updateCaution"))+'</div><div class="system-grid">'+(cards||empty())+'</div>';
+       '<div class="alert">'+esc(t("updateCaution"))+'</div><div class="system-grid">'+(cards||empty())+'</div></div>';
   }
   function backupMetadata(record){
     const labels=new Intl.NumberFormat(locale,{maximumFractionDigits:2});
@@ -1199,7 +1199,7 @@
   }
   function nativeDeviceManagement(){
     if(!state.admin)return "";
-    return '<div class="actions">'+
+    return '<div class="actions management-grid">'+
       managementButton("devices","Управление на устройства","Device Manager")+
       managementButton("localizedDevices","Имена BG/EN","BG/EN names")+
       managementButton("rooms","Управление на помещения","Rooms Manager")+
@@ -1245,6 +1245,23 @@
     return (overview+[...rooms].map(([area,ids])=>
       '<section class="device-room"><h2>'+esc(areaName(area))+'</h2>'+render([...ids])+'</section>'
     ).join(""))||empty();
+  }
+  function energyOverview(catalog){
+    const meters=StevoraAdaptive.rows(catalog,"energy",state.room,state.filter,locale)
+      .filter(item=>!isTechnicalCapability(item)&&["W","kW"].includes(item.unit))
+      .flatMap(item=>{
+        const live=state.adaptiveStates.get(item.entity_id);
+        const reading=live&&StevoraAdaptive.energyReading(item,live,locale);
+        return reading?.unit==="kW"?[{item,reading}]:[];
+      });
+    if(!meters.length)return "";
+    const scale=Math.max(...meters.map(({reading})=>Math.abs(reading.value)))||1;
+    return '<section class="panel"><h2>'+esc(tr("Мощност в реално време","Live power"))+'</h2>'+
+      '<div class="energy-overview">'+meters.map(({item,reading})=>
+        '<article class="metric"><small>'+esc(item.names?.[locale]||item.entity_id)+'</small><strong>'+
+        esc(reading.formatted)+'</strong><meter aria-label="'+esc(item.names?.[locale]||item.entity_id)+
+        '" min="'+(-scale)+'" max="'+scale+'" value="'+reading.value+'"></meter></article>'
+      ).join("")+'</div></section>';
   }
   function energyHistoryControls(catalog){
     const meters=StevoraAdaptive.rows(catalog,"energy",state.room,state.filter,locale)
@@ -1313,6 +1330,7 @@
       esc(tr("Диагностика и конфигурация","Diagnostics and configuration"))+' ('+technical.length+')</summary>'+
       roomSections(technical,item=>item.area_id,render)+'</details>':"";
     return hdr(title)+toolbar("devices",catalog.rooms)+
+      (category==="energy"?'<div data-energy-overview>'+energyOverview(catalog)+'</div>':"")+
       (regular.length?roomSections(regular,item=>item.area_id,render):technical.length?"":empty())+details+
       (category==="energy"?energyHistoryControls(catalog):"");
   }
@@ -1321,8 +1339,11 @@
     if(!item)return;
     if(snapshot)state.adaptiveStates.set(id,snapshot);else state.adaptiveStates.delete(id);
     if(!adaptiveView())return;
+    const overview=q("[data-energy-overview]");
+    if(overview&&item.classification?.category==="energy")overview.innerHTML=energyOverview(state.adaptiveCatalog);
     for(const card of q("#screen").querySelectorAll("[data-capability-card]")){
       if(card.dataset.capabilityCard!==item.id)continue;
+      card.dataset.liveState=StevoraAdaptive.liveState(snapshot);
       for(const node of card.querySelectorAll("[data-observation]")){
         node.textContent=StevoraAdaptive.reading(item,snapshot,node.dataset.observation,locale,value=>consumerState(value,tr));
       }

@@ -1,4 +1,5 @@
 """Test the native adaptive renderer in Chromium without connecting to a home."""
+import os
 from pathlib import Path
 from shutil import which
 
@@ -24,6 +25,37 @@ with sync_playwright() as pw:
     startup = "nav();initAuth().catch(e=>showLogin(formatError(e)));"
     assert startup in app
     memory_page.add_script_tag(content=app.replace(startup, """
+      window.visualPreview = async (view) => {
+        document.querySelectorAll("dialog[open]").forEach(dialog=>dialog.close());
+        controlTest.render();
+        state.login=false;state.admin=true;state.connected=true;state.room="";state.filter="";
+        state.system={"/core/info":{version:"2026.11.3",state:"running"},
+          "/supervisor/info":{version:"2026.12.0",healthy:true}};
+        state.adaptiveCatalog.capabilities.push({id:"sensor.preview_power",entity_id:"sensor.preview_power",
+          names:{en:"Grid meter"},area_id:"office",classification:{category:"energy"},
+          measurements:["state"],unit:"W",availability:"available",read_only:true,actions:[]});
+        state.adaptiveStates.set("sensor.preview_power",{state:"850",attributes:{unit_of_measurement:"W"}});
+        state.adaptiveCatalog.systems.push({category:"energy",labels:{en:"Energy"},capability_ids:["sensor.preview_power"]});
+        if(view==="climate"){controlTest.climate();return;}
+        if(view==="details"){
+          await deviceDetails("sensor.room");
+          return;
+        }
+        if(view==="wall-panels"){
+          state.view="system";renderContent();
+          state.ws={readyState:WebSocket.OPEN,send(raw){
+            const request=JSON.parse(raw),pending=state.pending.get(request.id);
+            clearTimeout(pending.timer);state.pending.delete(request.id);
+            pending.resolve(request.type==="stevora/os/v2/manifest"?{installation_id:"test-home"}:{
+              panels:[{panel_id:"office",name:"Office panel",account_name:"Panel account",status:"approved"}],
+            });
+          }};
+          await management.run("wallPanels");
+          return;
+        }
+        state.view=view==="energy"?"system:energy":view==="administration"?"system":view;
+        renderContent();
+      };
       window.networkTest = {
         open(){
           state.admin=true;state.connected=true;
@@ -336,4 +368,41 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
     expect(memory_page.get_by_text("Full · 1 MiB · Local backup folder, Test share")).to_be_visible()
     expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()
+    if target := os.environ.get("STEVORA_VISUAL_OUTPUT"):
+        output = Path(target)
+        output.mkdir(parents=True, exist_ok=True)
+        baseline = Path(os.environ["STEVORA_VISUAL_BASELINE"]).read_text()
+        current = (WEB / "app.css").read_text()
+        memory_page.emulate_media(reduced_motion="reduce")
+        shell = (WEB / "index.html").read_text()
+        memory_page.evaluate("""markup => {
+          const parsed = new DOMParser().parseFromString(markup, "text/html");
+          const root = parsed.querySelector(".app-shell");
+          for (const id of ["navigation", "current-title", "lang-toggle", "screen"]) {
+            const fixture = document.getElementById(id);
+            if (fixture && root.querySelector("#"+id)) root.querySelector("#"+id).replaceWith(fixture);
+          }
+          document.body.replaceChildren(root);
+          document.querySelectorAll(".sidebar img").forEach(image=>image.remove());
+        }""", shell)
+        screens = {
+            "home": ".dashboard-overview", "rooms": ".room-grid",
+            "details": "dialog[open]", "climate": ".device-room",
+            "energy": "[data-energy-overview] meter", "system": ".system-card",
+            "administration": ".management-grid", "wall-panels": "dialog[open]",
+        }
+        for width, height in ((1440, 1000), (820, 1180), (390, 844)):
+            memory_page.set_viewport_size({"width": width, "height": height})
+            for view, selector in screens.items():
+                style = memory_page.add_style_tag(content=baseline)
+                memory_page.evaluate("view => visualPreview(view)", view)
+                expect(memory_page.locator(selector).first).to_be_visible()
+                before = memory_page.screenshot(path=str(output / f"{view}-{width}-1.1.5-css.png"), animations="disabled")
+                style.evaluate("(node) => node.remove()")
+                style = memory_page.add_style_tag(content=current)
+                assert memory_page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ux-generation').trim()") == "3"
+                assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                after = memory_page.screenshot(path=str(output / f"{view}-{width}-3.0.png"), animations="disabled")
+                assert before != after, (view, width)
+                style.evaluate("(node) => node.remove()")
     browser.close()

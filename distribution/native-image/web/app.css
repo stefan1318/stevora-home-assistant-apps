@@ -116,3 +116,156 @@ dialog.physical-device-sheet{width:min(640px,calc(100vw - 28px))}
 .physical-device-sheet .adaptive-measurements{margin-bottom:4px}
 
 @media (max-width:760px){.sidebar:not(.mobile-open){visibility:hidden}}
+
+/* UI/UX 3 — shell, surfaces and live controls */
+:root {
+  --ux-generation: 3;
+  --canvas: #090b13;
+  --surface: #121725;
+  --panel: #151c2d;
+  --border: #303b54;
+  --muted: #a7b3cd;
+  --accent: #9af4de;
+  --accent-strong: #65e9c5;
+  --violet: #c1b6ff;
+  --ink: #f3f5ff;
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --space: clamp(14px, 2vw, 26px);
+  --shadow-card: 0 12px 32px #0004, inset 0 1px #ffffff0a;
+  --motion: 180ms ease;
+  color: var(--ink);
+  background: var(--canvas);
+}
+body { background: var(--canvas); }
+.app-shell {
+  background: radial-gradient(ellipse at 86% 0%, #272044 0%, transparent 42%),
+    radial-gradient(ellipse at 25% 44%, #112936 0%, transparent 48%), var(--canvas);
+}
+.sidebar {
+  height: 100dvh;
+  background: #101421;
+  border-color: var(--border);
+  gap: var(--space);
+}
+.brand img { box-shadow: 0 0 20px #65e9c538; }
+.brand em { color: var(--accent); }
+.sidebar nav button { color: var(--muted); min-height: 42px; }
+.sidebar nav button span { font-size: .82rem; }
+.sidebar nav button.selected {
+  color: var(--accent);
+  background: linear-gradient(90deg, #274a48, #1a283a);
+  border-color: #527d76;
+  box-shadow: inset 3px 0 var(--accent-strong);
+}
+.sidebar nav button:hover { background-color: #253047; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 14px var(--space);
+  background: #111522f2;
+  border-color: var(--border);
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media (min-width: 900px) { .topbar { background: #111522de; backdrop-filter: blur(10px); } }
+}
+.status.online { color: var(--accent); border-color: #527d76; background: #1d3938; }
+main { max-width: 1520px; padding: var(--space); }
+.section-head h1 { font-size: clamp(1.75rem, 3.5vw, 2.8rem); letter-spacing: -.05em; }
+.section-head small, .metric small, .room-tile small, .adaptive-device small,
+.system-card dt, .top-leading small, footer { color: var(--muted); }
+.section-head small, .metric small, .room-tile small, .system-card dt,
+.system-card dd, .adaptive-device small { font-size: .82rem; }
+.metric, .panel, .device-card, .system-card, .room-tile, .login-card {
+  background: linear-gradient(145deg, #1b2234, #111625);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+.dashboard-overview {
+  padding: var(--space);
+  border: 1px solid #53617b;
+  border-radius: var(--radius-card);
+  background: radial-gradient(ellipse at top right, #554279, transparent 70%),
+    linear-gradient(120deg, #17343c, #1b2342);
+  box-shadow: var(--shadow-card);
+}
+.dashboard-overview .metrics { margin: 0; }
+.dashboard-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--space);
+  margin-top: var(--space);
+}
+.dashboard-body .panel { margin: 0 0 var(--space); }
+.metric strong, .state-value { color: var(--accent); font-variant-numeric: tabular-nums; }
+.room-tile { min-height: 105px; padding: 18px; border-inline-start: 3px solid #8075c7; }
+.device-room > h2 { font-size: 1rem; color: var(--muted); letter-spacing: .025em; }
+.adaptive-device { min-height: 84px; border-inline-start: 3px solid #657597; }
+.adaptive-device[data-live-state="active"] { border-inline-start-color: var(--accent-strong); }
+.adaptive-device[data-live-state="active"] .tile-icon {
+  color: var(--accent);
+  background: #244744;
+  box-shadow: 0 0 16px #65e9c532;
+}
+.adaptive-device[data-live-state="unavailable"] .tile-icon { color: #ffd2a3; background: #483427; }
+.tile-icon { border-radius: 14px; background: #2b3050; border-color: #555d82; color: var(--violet); }
+:where(button, summary, .adaptive-device) {
+  transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion), transform var(--motion);
+}
+:where(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  scroll-margin-block: 84px;
+}
+@media (hover: hover) {
+  .room-tile:hover, .adaptive-device:hover { transform: translateY(-2px); border-color: #9b92d2; }
+}
+.management-grid, .system-view .actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.management-grid button, .system-view .actions button { min-height: 44px; text-align: start; }
+.details-dialog {
+  color: var(--ink);
+  background: #151b2a;
+  border: 1px solid #68749a;
+  border-radius: 24px;
+  box-shadow: 0 26px 90px #000b;
+}
+.details-dialog::backdrop { background: #050713bf; }
+.details-dialog[open], details[open] > :not(summary) { animation: surface-in var(--motion) both; }
+@keyframes surface-in { from { opacity: .6; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+.details-dialog :is(input, select, button), .filters :is(input, select), .actions button {
+  min-height: 42px;
+  border-radius: var(--radius-control);
+}
+.primary, .panel .section-head button {
+  color: #091c19;
+  background: var(--accent);
+  border-color: var(--accent-strong);
+}
+.system-card dl > div { padding: .65rem 0; }
+.chat p { background: #232c45; }
+.chat p.mine { background: #234541; }
+.energy-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 12px; }
+.energy-overview .metric { margin: 0; }
+.details-dialog canvas { background: #0e1422; border-radius: 14px; }
+
+@media (max-width: 850px) {
+  .dashboard-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .sidebar:not(.mobile-open) { visibility: hidden; }
+  .sidebar.mobile-open { visibility: visible; height: 100dvh; }
+  .topbar { position: relative; }
+  .section-head { margin-bottom: 16px; }
+  .filters select, .filters input { min-width: min(100%, 150px); }
+  .dashboard-overview { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
