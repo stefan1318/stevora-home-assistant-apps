@@ -36,6 +36,13 @@ class Hub:
             {"seq": 2, "entity_id": "light.secret", "kind": "unavailable"},
         ]
         return [x for x in events if x["seq"] > since and x["entity_id"] in allowed][-limit:]
+    def recover_events(self, allowed, scope, cursor, limit):
+        return {
+            "events": self.events_for(allowed, limit),
+            "cursor": {"scope": scope, "epoch": "fixture", "seq": 2},
+            "reset_required": cursor is not None and cursor["scope"] != scope,
+            "has_more": False,
+        }
     def notifications_for(self, allowed, limit=20):
         return self.events_for(allowed, limit)
     async def async_configure(self, expected_revision, patch):
@@ -138,6 +145,18 @@ class HubApiTests(unittest.TestCase):
         data = self.call(self.api.hub_events)
         self.assertEqual([x["entity_id"] for x in data["events"]], ["light.public"])
         self.assertEqual([x["entity_id"] for x in data["notifications"]], ["light.public"])
+
+    def test_versioned_recovery_rejects_a_foreign_home_and_filters_by_user(self):
+        handler = self.api.recover_hub_events
+        self.assertIsNone(self.call(handler, installation_id="other-home", limit=10))
+        self.assertEqual(self.errors[0][1], "installation_mismatch")
+        response = self.call(handler, installation_id="independent-home", limit=10)
+        self.assertEqual(response["schema_version"], 2)
+        self.assertEqual([row["entity_id"] for row in response["events"]], ["light.public"])
+        self.connection.user = User(user_id="second-user")
+        response = self.call(handler, installation_id="independent-home", limit=10, cursor=response["cursor"])
+        self.assertTrue(response["reset_required"])
+        self.assertEqual(response["events"], [])
 
     def test_scenes_respect_ha_read_and_control_permissions(self):
         data = self.call(self.api.hub_scenes)
