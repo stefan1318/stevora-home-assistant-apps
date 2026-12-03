@@ -4,9 +4,9 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
-| OS 1.3.0 | `codex/unified-nextgen-os` | [`dd7c9f662c85919997d72740cdf1017c10c96eb4`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/dd7c9f662c85919997d72740cdf1017c10c96eb4) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
-| Android 2.3.0 | `codex/unified-nextgen-android` | [`34e0c19780084e55097f8088df4a46b37f3b66d7`](https://github.com/stefan1318/Ha_android/commit/34e0c19780084e55097f8088df4a46b37f3b66d7) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
-| iOS 2.7.0 | `codex/unified-nextgen-ios` | [`4c3b8d479ab190d095a23e2544bf04b39876dc6f`](https://github.com/stefan1318/stevora-ios-private/commit/4c3b8d479ab190d095a23e2544bf04b39876dc6f) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
+| OS 1.3.0 | `codex/unified-nextgen-os` | [`4d8a5aea7ea6698dfe3575551ef292e68cf53c70`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/4d8a5aea7ea6698dfe3575551ef292e68cf53c70) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
+| Android 2.3.0 | `codex/unified-nextgen-android` | [`ce00e4f0c9faecbd2e163b8c635fb390d54ca39f`](https://github.com/stefan1318/Ha_android/commit/ce00e4f0c9faecbd2e163b8c635fb390d54ca39f) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
+| iOS 2.7.0 | `codex/unified-nextgen-ios` | [`3821ddbd000e61e861b1ed19b75719b380fd58f8`](https://github.com/stefan1318/stevora-ios-private/commit/3821ddbd000e61e861b1ed19b75719b380fd58f8) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
 
@@ -19,15 +19,18 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 - Panel voice grants one automatic launch per installation per eight seconds. Android retries transient Assist pipeline failures, cancels capture promptly, serializes kiosk PIN checks and distinguishes attached USB from granted access.
 - Latest local validation. OS 112 Python and 11 Node tests passed. Chromium onboarding and adaptive browser tests passed. Android 18 STEVORA unit tests passed in the temporary shallow checkout. iOS contract checks and the unsigned device-target Xcode build passed.
 
+- Hub 2.9 reports its new runtime version. Initial journal reads and resets include current readable states. Changes to read or control permissions invalidate an existing cursor even for the same account. Android consumes snapshot metrics, and Android, iOS and the native web filter activity against the snapshot when present. The state subscription still supplies complete live state and attributes. API regressions cover restart, ordinary continuation, a change to control permissions and revoked reads.
+- Latest Hub validation. OS 114 Python tests and JavaScript syntax check passed. Android STEVORA unit suite passed. iOS Swift contract checks and the unsigned device-target Xcode build passed. No final release pipeline was dispatched.
+
 ## PARTIAL
 
-- Home Hub 2.9. Its legacy status endpoint still reports the existing Hub version. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart clients receive a reset marker and must use the authoritative live snapshot for values. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
+- Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
 - [#47](https://github.com/stefan1318/stevora-home-assistant-apps/issues/47). Panel registration, protected kiosk/PIN, scoped commands and foreground wakeword behavior exist. Dedicated Wall Panel background microphone ownership, wakeword across restart and device-level validation of multi-panel coordination remain open. OEM adapters for LED, serial/RS485 and other optional hardware still need implementation or verified device-specific support.
 - Full #44–47 acceptance remains open, including all applicable UI regression checks, restoration, and versioned 1.3.0 release acceptance.
 
 ## TODO
 
-- Verify legacy Hub version reporting and v2 runtime discovery on the actual OS routes. Extend tests in `tests/stevora/test_hub_api.py` for an installation reset followed by a fresh snapshot and permission changes on reconnect.
+- Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
 - Wire approved Wall Panel scope into the Android Assist lifecycle in `AssistVoiceInteractionService`. Cover opt-in, permission revocation, contention with foreground capture, screen-state and restart transitions before physical acceptance.
 - Complete applicable UI audit and recovery checks from #44 and optional hardware adapters and fallback tests from #47.
 
