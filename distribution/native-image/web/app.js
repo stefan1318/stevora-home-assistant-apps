@@ -1230,16 +1230,21 @@
     const matchingIds=new Set(StevoraAdaptive.rows(catalog,category,state.room,state.filter,locale).map(item=>item.id));
     const render=ids=>StevoraAdaptive.render(ids.map(id=>items.get(id)).filter(Boolean),
       state.adaptiveStates,locale,value=>consumerState(value,tr),profileGlyph);
-    return systems.map(system=>{
-      const zones=system.zones.map(zone=>{
-        const ids=[zone.controller_id,...zone.observation_ids].filter(Boolean);
-        if(!ids.some(id=>matchingIds.has(id)))return "";
-        return '<section class="device-room"><h2>'+esc(areaName(zone.area_id))+'</h2>'+render(ids)+'</section>';
-      }).join("");
-      const systemIds=system.system_capability_ids.filter(id=>matchingIds.has(id));
-      return (systemIds.length?'<section class="panel"><h2>'+
-        esc(tr("Обща система","Shared system"))+'</h2>'+render(systemIds)+'</section>':"")+zones;
-    }).join("")||empty();
+    const rooms=new Map(), shared=new Set();
+    for(const system of systems){
+      for(const zone of system.zones){
+        const ids=[zone.controller_id,...zone.observation_ids].filter(id=>matchingIds.has(id));
+        if(!ids.length)continue;
+        if(!rooms.has(zone.area_id))rooms.set(zone.area_id,new Set());
+        ids.forEach(id=>rooms.get(zone.area_id).add(id));
+      }
+      system.system_capability_ids.filter(id=>matchingIds.has(id)).forEach(id=>shared.add(id));
+    }
+    const overview=shared.size?'<section class="panel"><h2>'+
+      esc(tr("Обща система","Shared system"))+'</h2>'+render([...shared])+'</section>':"";
+    return (overview+[...rooms].map(([area,ids])=>
+      '<section class="device-room"><h2>'+esc(areaName(area))+'</h2>'+render([...ids])+'</section>'
+    ).join(""))||empty();
   }
   function energyHistoryControls(catalog){
     const meters=StevoraAdaptive.rows(catalog,"energy",state.room,state.filter,locale)

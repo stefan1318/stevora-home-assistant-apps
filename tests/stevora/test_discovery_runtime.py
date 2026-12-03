@@ -190,6 +190,20 @@ class DiscoveryRuntimeTests(unittest.TestCase):
         self.assertEqual(result["rooms"], [{"id": "kitchen", "name": "Kitchen", "source_name": "Kitchen", "translations": {}}])
         self.assertEqual([x["entity_id"] for x in result["entities"]], ["light.kitchen"])
 
+    def test_adaptive_keeps_unassigned_automation_but_respects_exclusion(self):
+        hass = _Hass([("living", "Living")], [
+            ("automation.schedule", None), ("automation.hidden", None), ("light.no_area", None),
+        ], "automation-test", True)
+        hass.states = types.SimpleNamespace(async_all=lambda: [], get=lambda key: None)
+        hass.data["stevora"]["_admin_managers"] = types.SimpleNamespace(data={
+            "visibility": {"automation.hidden": "exclude"},
+        })
+        entry = types.SimpleNamespace(entry_id="automation-test", data={
+            "room_filter": ["living"], "include_unassigned": False,
+        }, options={})
+        result = self.discovery.build_manifest(hass, entry, adaptive=True)
+        self.assertEqual(result["mappings"]["__stevora_unassigned__"], ["automation.schedule"])
+
     def test_unassigned_report_and_opt_in(self):
         hass = _Hass(
             [("living", "Living")],

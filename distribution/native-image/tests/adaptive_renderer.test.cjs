@@ -138,3 +138,10 @@ test("home and room counts distinguish physical devices, sensors and unavailable
     devices: 0, measurements: 0, unavailable: 0,
   });
 });
+
+test("uses a readable label for unavailable devices without a friendly name", () => {
+  const unknown = {...item, entity_id:"light.hall_lamp", names:{en:"light.hall_lamp"}, availability:"unavailable"};
+  const html = ui.render([unknown], new Map(), "en", value => value);
+  assert.match(html, /hall lamp/);
+  assert.doesNotMatch(html, />light\.hall_lamp</);
+});

@@ -130,7 +130,10 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
             # Do not bypass a configured room_filter: the manager will show
             # the precise exclusion reason and ask for an allowed room.
             explicit_category = profile.get("display_category", "auto") != "auto"
-            if (visibility.get(entity.entity_id) == "include" or explicit_category) and not selected_areas:
+            # Installation-wide automations have no room to match a device room filter.
+            unassigned_automation = adaptive and domain == "automation"
+            if unassigned_automation or ((visibility.get(entity.entity_id) == "include" or explicit_category)
+                                         and not selected_areas):
                 area_id = UNASSIGNED_ROOM
                 if UNASSIGNED_ROOM not in mappings:
                     mappings[UNASSIGNED_ROOM] = []
@@ -152,13 +155,16 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
         if not advanced_backlight and (not adaptive or domain in SUPPORTED_DOMAINS):
             domain_mappings.setdefault(category, []).append(entity.entity_id)
         capabilities = ["toggle"] if advanced_backlight else available_controls(entity.entity_id, live, original_name)
+        names = (profile.get("name"), entity_aliases.get(entity.entity_id),
+                 entity.name, entity.original_name, getattr(live, "name", None))
+        display_name = next((name for name in names if name and name != entity.entity_id), entity.entity_id)
         inventory.append({
             "entity_id": entity.entity_id,
             "domain": domain,
             "area_id": area_id,
             "device_id": entity.device_id,
-            "name": profile.get("name") or entity_aliases.get(entity.entity_id) or entity.name or entity.original_name or entity.entity_id,
-            "source_name": profile.get("name") or entity_aliases.get(entity.entity_id) or entity.name or entity.original_name or entity.entity_id,
+            "name": display_name,
+            "source_name": display_name,
             "original_name": original_name,
             "translations": translations.get("entities", {}).get(entity.entity_id, {}),
             "icon": profile.get("icon", ""),

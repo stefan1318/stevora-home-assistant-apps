@@ -68,6 +68,17 @@ with sync_playwright() as pw:
         }
       };
       window.controlTest = {
+        climate(){
+          this.render();
+          const catalog=state.adaptiveCatalog;
+          catalog.systems.push({category:"climate",capability_ids:["switch.desk","fan.desk"]});
+          catalog.climate=[
+            {category:"climate",system_capability_ids:[],zones:[{area_id:"office",controller_id:"switch.desk",observation_ids:[]}]},
+            {category:"climate",system_capability_ids:[],zones:[{area_id:"office",observation_ids:["fan.desk"]}]},
+          ];
+          state.filter="";state.room="";
+          document.querySelector("#screen").innerHTML=renderClimateTopology(catalog,"climate");
+        },
         render() {
           const items = [
             ["switch.desk","Desk light","office","lighting","mdi:led-strip","off"],
@@ -221,6 +232,10 @@ with sync_playwright() as pw:
 
     memory_page.evaluate("memoryTest.load(true, false)")
     expect(memory).to_have_count(0)
+    memory_page.evaluate("controlTest.climate()")
+    expect(memory_page.get_by_role("heading", name="Office", exact=True)).to_have_count(1)
+    expect(memory_page.get_by_text("Desk light", exact=True)).to_be_visible()
+    expect(memory_page.get_by_text("Desk fan", exact=True)).to_be_visible()
     memory_page.evaluate("controlTest.render()")
     expect(memory_page.get_by_role("heading",name="Office",exact=True)).to_be_visible()
     expect(memory_page.get_by_role("heading",name="Hall",exact=True)).to_be_visible()

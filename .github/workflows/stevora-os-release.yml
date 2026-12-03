@@ -149,7 +149,7 @@ jobs:
           if [[ "$RELEASE_TAG" != stevora-os-lab-v* ]]; then targets+=(ova); fi
           bash distribution/native-image/scripts/sign-release.sh inputs signed "${targets[@]}"
       - name: Collect boot-tested UTM image for unified LAB release
-        if: env.RELEASE_TAG == 'stevora-os-lab-v1.3.0'
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1"]'), env.RELEASE_TAG)
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.publish_existing_lab && 'UTM-ARM64-BUILD-ONLY' || 'STEVORA-OS-Dev4-UTM-ARM64-QEMU-PASS' }}
@@ -157,7 +157,7 @@ jobs:
           run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
           path: unified-images/utm
       - name: Collect Raspberry Pi 4 image for unified LAB release
-        if: env.RELEASE_TAG == 'stevora-os-lab-v1.3.0'
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1"]'), env.RELEASE_TAG)
         uses: actions/download-artifact@v4
         with:
           name: STEVORA-OS-Dev4-RPi4-ARM64-BUILD-ONLY
@@ -165,7 +165,7 @@ jobs:
           run-id: ${{ inputs.publish_existing_lab && '47063444733' || github.run_id }}
           path: unified-images/pi
       - name: Verify unified LAB inputs and write feed provenance
-        if: env.RELEASE_TAG == 'stevora-os-lab-v1.3.0'
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1"]'), env.RELEASE_TAG)
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -192,15 +192,21 @@ jobs:
           flags=()
           if [[ "$RELEASE_TAG" == stevora-os-lab-v* ]]; then flags+=(--prerelease); fi
           assets=(signed/*.raucb signed/*.xz signed/SHA256SUMS.txt)
-          if [[ "$RELEASE_TAG" == stevora-os-lab-v1.3.0 ]]; then
+          if [[ "$RELEASE_TAG" == stevora-os-lab-v1.3.[01] ]]; then
             assets+=(signed/release-manifest.json signed/source-commit.txt signed/publisher-fingerprint.txt)
           fi
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" --title "$RELEASE_TAG" --generate-notes
       - name: Confirm both LAB targets are visible in the actual OTA feed
-        if: env.RELEASE_TAG == 'stevora-os-lab-v1.3.0'
+        if: contains(fromJSON('["stevora-os-lab-v1.3.0","stevora-os-lab-v1.3.1"]'), env.RELEASE_TAG)
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 5 --retry-all-errors \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" -o "$RUNNER_TEMP/feed.json"
-          GITHUB_REF_NAME="$RELEASE_TAG" python3 distribution/native-image/scripts/lab-release-manifest.py verify signed "$RUNNER_TEMP/feed.json"
+          for attempt in {1..8}; do
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" -o "$RUNNER_TEMP/feed.json" &&
+                GITHUB_REF_NAME="$RELEASE_TAG" python3 distribution/native-image/scripts/lab-release-manifest.py verify signed "$RUNNER_TEMP/feed.json"; then
+              exit 0
+            fi
+            if (( attempt < 8 )); then sleep 15; fi
+          done
+          exit 1

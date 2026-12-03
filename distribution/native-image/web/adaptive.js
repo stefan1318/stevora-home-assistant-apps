@@ -20,7 +20,12 @@ const StevoraAdaptive = (() => {
     missing:["No connection","Няма връзка"],
   };
   const label = (key, locale) => labels[key]?.[locale === "bg" ? 1 : 0] ?? key;
-  const name = (item, locale) => item.names?.[locale] ?? item.entity_id;
+  const name = (item, locale) => {
+    const localized = item.names?.[locale];
+    return localized && localized !== item.entity_id
+      ? localized
+      : item.entity_id.split(".").at(-1).replaceAll("_", " ");
+  };
 
   function valid(catalog, installationId) {
     const version = catalog?.schema_version;
