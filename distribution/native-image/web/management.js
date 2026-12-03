@@ -144,7 +144,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
     });
   }
   async function wallPanels(){
-    const manifest=await call({type:"stevora/os/v1/manifest"});
+    const manifest=await call({type:"stevora/os/v2/manifest",supported_schema_versions:[2]});
     if(!manifest?.installation_id)throw Error(l("Няма активна инсталация.","No active installation."));
     const request={schema_version:2,installation_id:manifest.installation_id};
     const s=await call({type:"stevora/os/v2/panel/list",...request});

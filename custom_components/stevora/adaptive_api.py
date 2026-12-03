@@ -14,7 +14,7 @@ from .adaptive_catalog import LABELS, VERSION, build_catalog, metadata_signature
 from .admin_managers import require_admin
 from .const import DOMAIN
 from .discovery import build_manifest
-from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, accepts_schema, build_experience
+from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, accepts_schema, build_experience, build_manifest_v2
 from .localization import localized_manifest
 from .permissions import project_manifest_for_user
 from .panel_registry import panel_for_user
@@ -93,6 +93,30 @@ def subscribe(hass, connection, msg):
     if entry is None:
         return
     _subscribe(hass, connection, msg, entry, experience=False)
+
+
+@websocket_api.websocket_command({
+    "type": "stevora/os/v2/manifest",
+    vol.Required("supported_schema_versions"): vol.All([vol.All(int, vol.Range(min=1))], vol.Length(min=1, max=8)),
+    vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
+    vol.Optional("language"): vol.In(("bg", "en")),
+})
+@callback
+def experience_manifest(hass, connection, msg):
+    entry = _prepare(hass, connection, msg, SCHEMA_VERSION)
+    if entry is None:
+        return
+    if msg.get("installation_id", entry.entry_id) != entry.entry_id:
+        connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    user = connection.user
+    panel = panel_for_user(hass, entry, user)
+    projection = project_manifest_for_user(build_manifest(hass, entry), user, panel=panel)
+    language = msg.get("language") or projection["preferred_language"]
+    catalog = _catalog(hass, entry, user, language, experience=True)
+    role = "panels" if panel is not None else "admin" if user.is_admin else "user"
+    manifest = build_manifest_v2(localized_manifest(projection, language), catalog, role)
+    connection.send_result(msg["id"], manifest)
 
 
 @websocket_api.websocket_command({
@@ -291,5 +315,6 @@ async def override(hass, connection, msg):
 
 
 def register(hass):
-    for command in (snapshot, experience_snapshot, subscribe, experience_subscribe, execute, experience_execute, override):
+    for command in (snapshot, experience_snapshot, experience_manifest, subscribe, experience_subscribe,
+                    execute, experience_execute, override):
         websocket_api.async_register_command(hass, command)

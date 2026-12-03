@@ -62,6 +62,23 @@ def climate_topology(catalog):
     return installations
 
 
+def build_manifest_v2(projection, catalog, role):
+    """Combine the permission-scoped projection with the matching experience."""
+    if projection["installation_id"] != catalog["installation_id"]:
+        raise ValueError("Cannot combine different installations")
+    view = build_experience(catalog)
+    return {
+        **projection,
+        "schema_version": "2.0",
+        "experience_revision": view["revision"],
+        "devices": view["devices"],
+        "capability_catalog": view["capabilities"],
+        "navigation": view["navigation"],
+        "climate": view["climate"],
+        "account_role": role,
+    }
+
+
 def build_experience(catalog):
     """Describe the pages a client may render for this catalog and installation."""
     categories = defaultdict(list)

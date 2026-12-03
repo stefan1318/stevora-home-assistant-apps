@@ -101,6 +101,19 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertFalse(accepts({"supported_schema_versions": [1, 3]}, 2))
         self.assertFalse(accepts({"schema_version": 1, "supported_schema_versions": [1, 2]}, 2))
 
+    def test_manifest_v2_combines_only_projections_from_the_same_installation(self):
+        item = entity("sensor.meter", "meter", "grid", device_class="power")
+        catalog = self.build([item])
+        projection = {"installation_id": "test", "revision": 42, "mappings": {"room": [item["entity_id"]]}}
+        manifest = self.experience.build_manifest_v2(projection, catalog, "panels")
+        self.assertEqual(manifest["schema_version"], "2.0")
+        self.assertEqual(manifest["account_role"], "panels")
+        self.assertEqual(manifest["revision"], 42)
+        self.assertEqual(manifest["experience_revision"], self.experience.build_experience(catalog)["revision"])
+        self.assertEqual(manifest["capability_catalog"][0]["id"], "registry:meter")
+        with self.assertRaises(ValueError):
+            self.experience.build_manifest_v2({**projection, "installation_id": "other"}, catalog, "panels")
+
     def test_experience_navigation_uses_only_scoped_members_and_merges_systems(self):
         meter = entity("sensor.meter", "meter", "grid", device_class="power")
         solar = entity("sensor.solar", "solar", "inverter", device_class="energy")

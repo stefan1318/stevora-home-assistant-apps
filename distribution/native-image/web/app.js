@@ -468,13 +468,14 @@
       const pipeline=pipelines.pipelines?.find(item=>item.id===(preferred.pipeline_id || pipelines.preferred_pipeline));
       const agent=agents.find(agent=>agent.id===pipeline?.conversation_engine)?.id ||
         (!preferred.pipeline_id && agents.find(agent=>agent.id==="conversation.home_assistant")?.id) || null;
-      const manifest=await tryCall({type:"stevora/os/v1/manifest",language:locale},null);
+      const manifest=await tryCall({type:"stevora/os/v2/manifest",supported_schema_versions:[2],language:locale},null);
       if(socket!==state.ws||request!==syncSerial)return;
       state.agent=agent||pipeline?.conversation_engine;state.pipeline=pipeline;state.people=Array.isArray(people)?people:[];
-      state.stevoraManifest=manifest?.installation_id && Array.isArray(manifest.entities)?manifest:null;
+      state.stevoraManifest=manifest?.schema_version==="2.0" && manifest.installation_id &&
+        Array.isArray(manifest.entities)?manifest:null;
       state.temperatureUnit=coreConfig?.unit_system?.temperature;
-      state.adaptiveCatalog=adaptive?.schema_version===2 &&
-        StevoraAdaptive.valid(adaptive,state.stevoraManifest?.installation_id)?adaptive:null;
+      state.adaptiveCatalog=state.stevoraManifest && adaptive?.schema_version===2 &&
+        StevoraAdaptive.valid(adaptive,state.stevoraManifest.installation_id)?adaptive:null;
       const ids=new Set((state.adaptiveCatalog?.capabilities||[]).map(item=>item.entity_id));
       state.adaptiveStates=new Map((Array.isArray(entities)?entities:[])
         .filter(entity=>ids.has(entity.entity_id)).map(entity=>[entity.entity_id,entity]));

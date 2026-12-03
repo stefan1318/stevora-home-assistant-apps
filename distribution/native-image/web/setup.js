@@ -151,8 +151,8 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
             tr("Изчакване на манифеста с помещения и устройства.","Waiting for the room and device manifest."));
           for (let attempt=0; attempt<12; attempt++) {
             if (generation !== page) return;
-            const manifest = await call({type:"stevora/os/v1/manifest",language:language()}).catch(()=>null);
-            if (manifest?.installation_id && Array.isArray(manifest.entities)) {
+            const manifest = await call({type:"stevora/os/v2/manifest",supported_schema_versions:[2],language:language()}).catch(()=>null);
+            if (manifest?.schema_version==="2.0" && manifest.installation_id && Array.isArray(manifest.entities)) {
               sessionStorage.removeItem("stevora.setup.pending");
               await enter(); return;
             }

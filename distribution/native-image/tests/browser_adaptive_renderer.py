@@ -134,6 +134,7 @@ with sync_playwright() as pw:
                 files:["knowledge_base.md","memory_status.json"],proposal_pagination:true},
               "stevora_memory/read": {content:filename === "knowledge_base.md" ? "<img src=x> Notes" : "Sync OK"},
               "stevora_memory/search": {results:[{file:"knowledge_base.md",line:4,text:"Result for "+message.query}]},
+              "stevora/os/v2/manifest": {schema_version:"2.0",installation_id:"test-home",entities:[],rooms:[]},
               "stevora/os/v2/experience": {schema_version:2,installation_id:"test-home",navigation:[],
                 rooms:[],devices:[],systems:[],capabilities:[{id:"registry:schedule",entity_id:"automation.schedule",
                   area_id:"__stevora_unassigned__",actions:canControl ?

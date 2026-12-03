@@ -43,9 +43,9 @@ with sync_playwright() as pw:
    m=json.loads(raw); typ=m['type']
    if typ=='auth':return sock.send(json.dumps({'type':'auth_ok','ha_version':'test'}))
    events.append(m)
-   vals={'auth/current_user':{'id':'owner','name':'Owner','is_admin':True},'get_config':dict(location_name='Home',latitude=42,longitude=25,time_zone='Europe/Sofia'),'stevora/os/v1/manifest':dict(installation_id='test',entities=[],rooms=[]),'conversation/agent/list':{'agents':[]}}
+   vals={'auth/current_user':{'id':'owner','name':'Owner','is_admin':True},'get_config':dict(location_name='Home',latitude=42,longitude=25,time_zone='Europe/Sofia'),'stevora/os/v2/manifest':dict(schema_version='2.0',installation_id='test',entities=[],rooms=[]),'conversation/agent/list':{'agents':[]}}
    if typ=='stevora/os/v1/manifest/subscribe': transport['subscription']=m['id']
-   vals['stevora/os/v1/manifest']={'installation_id':'test','entities':[device],'rooms':[{'id':'desk','name':'Desk'}],'controllable_entities':['light.test']}
+   vals['stevora/os/v2/manifest']={'schema_version':'2.0','installation_id':'test','entities':[device],'rooms':[{'id':'desk','name':'Desk'}],'controllable_entities':['light.test']}
    vals['stevora/os/v1/people']=[dict(entity_id='person.test',state='home',attributes=dict(friendly_name='Test resident',latitude=42.2,longitude=24.4,gps_accuracy=9),last_updated='2026-11-23T12:00:00Z')]
    vals['get_states']=[{'entity_id':'light.test','state':'on','attributes':{'brightness':128}}]
    vals['auth/long_lived_access_token']='mock-scoped-token'
