@@ -97,7 +97,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
         pick("area_id",l("Помещение","Room"),[inherit(),...entries(s.rooms.filter(x=>x.id!=="__stevora_unassigned__"))],p.area_id||""),
         field("icon",l("Икона","Icon"),p.icon,"icon"),
         pick("layout",l("Изглед","Layout"),strings(["compact","expanded","info"]),p.layout||"compact"),
-        pick("display_category",l("Категория","Category"),strings(["auto","lighting","switches","climate","fans","covers","media","sensors","binary_sensors","locks"]),p.display_category||"auto"),
+        pick("display_category",l("Категория","Category"),strings(["auto","lighting","switches","climate","fans","covers","media","sensors","binary_sensors","locks","energy"]),p.display_category||"auto"),
         field("automatic",l("Автоматичен избор на контроли","Use all supported controls"),!Array.isArray(p.controls),"checkbox"),
         ...available.map(k=>field(k,k,(p.controls??available).includes(k),"checkbox"))
       ],async v=>{

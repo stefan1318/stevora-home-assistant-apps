@@ -150,7 +150,7 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
         mappings[area_id].append(entity.entity_id)
         category = display_category(entity.entity_id, profile.get("display_category", "auto"))
         if not advanced_backlight and (not adaptive or domain in SUPPORTED_DOMAINS):
-            domain_mappings[category].append(entity.entity_id)
+            domain_mappings.setdefault(category, []).append(entity.entity_id)
         capabilities = ["toggle"] if advanced_backlight else available_controls(entity.entity_id, live, original_name)
         inventory.append({
             "entity_id": entity.entity_id,

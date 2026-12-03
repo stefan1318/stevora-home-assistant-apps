@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 ALLOWED_LAYOUTS = frozenset({"info", "compact", "expanded"})
-ALLOWED_DISPLAY_CATEGORIES = frozenset({"auto", "lighting", "switches", "climate", "fans", "covers", "media", "sensors", "binary_sensors", "locks"})
+ALLOWED_DISPLAY_CATEGORIES = frozenset({"auto", "lighting", "switches", "climate", "fans", "covers", "media", "sensors", "binary_sensors", "locks", "energy"})
 ALLOWED_CONTROLS = {
     "light": frozenset({"toggle", "brightness", "color", "color_temp", "effect"}),
     "switch": frozenset({"toggle"}),
@@ -18,6 +18,8 @@ ALLOWED_CONTROLS = {
     "media_player": frozenset({"play_pause", "volume", "source"}),
     "lock": frozenset({"lock", "unlock"}),
     "automation": frozenset({"enable", "disable", "trigger"}),
+    "number": frozenset({"set_value"}),
+    "select": frozenset({"select_option"}),
     "sensor": frozenset(),
     "binary_sensor": frozenset(),
 }

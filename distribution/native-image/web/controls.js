@@ -266,7 +266,7 @@ function openStevoraPhysicalDevice({name,members,active,tr}){
     section.className="physical-device-capability";
     const title=document.createElement("h3");
     title.textContent=member.name;
-    const panel=stevoraCapabilityPanel(member);
+    const panel=member.panel?member.panel():stevoraCapabilityPanel(member);
     section.append(title,panel.content);
     (member.technical?technical:dialog).append(section);
     return {section,member,panel};

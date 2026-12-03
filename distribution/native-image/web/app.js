@@ -284,6 +284,7 @@
   }
   async function deviceDetails(id){
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
+    if(item?.classification?.category==="energy"){openPhysicalDevice(item.device_id);return;}
     const profile=deviceProfile(id);
     const live=()=>item ? state.adaptiveStates.get(id) : latestEntity(id);
     const entity=()=>live() || (item ? {entity_id:id,state:item.availability,attributes:{}} : null);
@@ -314,7 +315,7 @@
     const socket=state.ws;
     const lookup=()=>state.adaptiveCatalog?.capabilities.filter(row=>row.device_id===id)||[];
     const rows=lookup();
-    if(!state.connected||rows.length<2)return;
+    if(!state.connected||!rows.length)return;
     const preferred=rows.find(row=>!isTechnicalCapability(row)&&row.actions?.length)||
       rows.find(row=>!isTechnicalCapability(row))||rows[0];
     const members=rows.map(row=>{
@@ -345,10 +346,68 @@
       return {id:target,name:[row.names?.[locale]||info(entity()),
         row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
         entity,profile,canControl,call:advanced?sendAdvanced:call,tr,temperatureUnit:state.temperatureUnit,
-        observations:row.measurements,technical};
+        observations:row.measurements,technical,
+        ...(row.classification?.category==="energy"&&!advanced?{panel:()=>energyControlPanel(current,entity,socket)}:{})};
     });
     openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
       members,tr,active:()=>state.connected&&state.ws===socket&&lookup().length>0});
+  }
+  function energyControlPanel(current,entity,socket){
+    const content=document.createElement("div"),status=document.createElement("p"),form=document.createElement("div");
+    const error=document.createElement("p");
+    error.setAttribute("role","status");
+    content.append(status,form,error);
+    let renderedActions=null;
+    function refresh(){
+      const item=current(),snapshot=entity();
+      if(!item||!snapshot)return;
+      status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
+      const actions=state.connected&&state.ws===socket?item.actions:[],signature=JSON.stringify(actions||[]);
+      if(renderedActions===signature)return;
+      renderedActions=signature;
+      form.replaceChildren();
+      for(const action of actions||[]){
+        const fields=Object.entries(action.parameters||{});
+        if(fields.length>1)continue;
+        const [key,spec]=fields[0]||[];
+        if(spec&&!["enum","number","integer"].includes(spec.type))continue;
+        const row=document.createElement("form"),button=document.createElement("button");
+        button.textContent=action.labels?.[locale]||action.id;
+        let input;
+        if(spec){
+          const label=document.createElement("label");
+          label.textContent=button.textContent;
+          input=document.createElement(spec.type==="enum"?"select":"input");
+          if(spec.type==="enum"){
+            for(const value of spec.options||[])input.add(new Option(value,value));
+          }else{
+            input.type="number";input.min=String(spec.min);input.max=String(spec.max);input.step=String(spec.step||"any");
+          }
+          input.required=true;label.append(input);row.append(label);
+        }
+        row.append(button);form.append(row);
+        row.addEventListener("submit",async event=>{
+          event.preventDefault();
+          const active=current(),operation=active?.actions?.find(candidate=>candidate.id===action.id);
+          if(!state.connected||state.ws!==socket||!operation||state.deviceCommands.has(active.entity_id))return;
+          const value=input?(spec.type==="enum"?input.value:input.valueAsNumber):null;
+          const label=active.names?.[locale]||active.entity_id;
+          if(!confirm(button.textContent+" · "+label+(input?" · "+value:"")+"?"))return;
+          const id=active.entity_id;
+          state.deviceCommands.add(id);button.disabled=true;
+          error.textContent=tr("Изчакване на Hub…","Waiting for Hub…");
+          try{
+            if(await submitExperienceAction(active,operation,input?{[key]:value}:{})){
+              error.textContent=tr("Hub прие командата. Изчаква се актуално състояние.","Hub accepted the command. Waiting for fresh state.");
+              await loadData();
+            }
+          }catch(err){error.textContent=formatError(err);}
+          finally{state.deviceCommands.delete(id);button.disabled=false;}
+        });
+      }
+    }
+    refresh();
+    return {content,refresh};
   }
   function managementButton(key,bg,en){
     return '<button data-management="'+key+'">'+esc(tr(bg,en))+'</button>';
@@ -1094,7 +1153,6 @@
       '<div class="actions">'+meters.map(item=>'<button type="button" data-energy-history="'+esc(item.id)+'">'+
         esc(item.names?.[locale]||item.entity_id)+'</button>').join("")+'</div></details>';
   }
-  async function showEnergyHistory(id){
   function energyHistoryPlot(readings){
     if(readings.length<2)return null;
     const chart=document.createElement("canvas");
@@ -1117,6 +1175,7 @@
     ctx.stroke();
     return chart;
   }
+  async function showEnergyHistory(id){
     const socket=state.ws,installation=state.adaptiveCatalog?.installation_id;
     const find=()=>state.adaptiveCatalog?.capabilities.find(item=>item.id===id &&
       item.classification?.category==="energy" && !isTechnicalCapability(item));
@@ -1260,8 +1319,8 @@
     const drawerOpen=q("#sidebar")?.classList.contains("mobile-open");
     mobileMenu(false);
     renderContent();
-    if(["integrations","apps","system","updates","backups","users","memory"].includes(view)&&state.admin){
     if(drawerOpen)q("#screen")?.focus();
+    if(["integrations","apps","system","updates","backups","users","memory"].includes(view)&&state.admin){
       notice(t("connecting"));
       loadAdmin(view).then(()=>{notice("");renderContent()}).catch(e=>notice(formatError(e),true));
     }
@@ -1275,10 +1334,10 @@
     await call({type:"call_service",domain,service:action,target:{entity_id:id}});
     const entities=await call({type:"get_states"});state.entities=(entities||[]).filter(x=>deviceProfile(x.entity_id)&&!backlight(x));renderContent();
   }
-  async function submitExperienceAction(capability,operation){
+  async function submitExperienceAction(capability,operation,parameters={}){
     const installation=state.adaptiveCatalog.installation_id,requestId=uniqueID(),socket=state.ws;
     const receipt=await call({type:"stevora/os/v2/experience/action",schema_version:2,
-      installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,confirmed:true});
+      installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,parameters,confirmed:true});
     if(state.ws!==socket)return false;
     if(receipt?.installation_id!==installation||receipt.request_id!==requestId||receipt.status!=="accepted")
       throw new Error(tr("Липсва потвърждение от Hub.","The Hub did not acknowledge the command."));
@@ -1572,7 +1631,6 @@
     state.messages.push({role:"assistant",text:answer});
     state.messages=state.messages.slice(-24);renderContent();
   }
-  document.addEventListener("click",async ev=>{
   window.addEventListener("popstate",()=>{
     if(state.connected&&!state.login){
       const view=requestedView();
@@ -1585,6 +1643,7 @@
       mobileMenu(false,true);
     }
   });
+  document.addEventListener("click",async ev=>{
     const btn=ev.target.closest("button");
     const card=ev.target.closest("[data-detail]");
     if(card&&(!btn||btn===card||btn.hasAttribute("data-open-detail"))){try{await deviceDetails(card.dataset.detail);}catch(e){notice(formatError(e),true);}return;}

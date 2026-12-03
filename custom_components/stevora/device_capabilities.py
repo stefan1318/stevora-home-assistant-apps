@@ -11,7 +11,7 @@ from .device_customization import ALLOWED_CONTROLS, is_backlight_entity
 
 DISPLAY_CATEGORIES = frozenset({
     "auto", "lighting", "switches", "climate", "fans", "covers",
-    "media", "sensors", "binary_sensors", "locks",
+    "media", "sensors", "binary_sensors", "locks", "energy",
 })
 DOMAIN_CATEGORIES = {
     "light": "lighting", "switch": "switches", "climate": "climate",
@@ -93,6 +93,10 @@ def available_controls(entity_id, state=None, source_name=None):
             controls.add("volume")
         if has(2048) and seq("source_list"):
             controls.add("source")
+    elif domain == "number" and all(present(key) for key in ("min", "max", "step")):
+        controls.add("set_value")
+    elif domain == "select" and seq("options"):
+        controls.add("select_option")
     elif domain == "automation":
         controls.update(("enable", "disable", "trigger"))
     elif domain == "lock":

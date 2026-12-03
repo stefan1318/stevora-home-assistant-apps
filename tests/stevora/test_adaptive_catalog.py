@@ -184,6 +184,22 @@ class AdaptiveCatalogTests(unittest.TestCase):
         ])
         self.assertTrue(all(action["confirmation_required"] for action in actions))
 
+    def test_energy_settings_require_explicit_controls_and_validate_exact_parameters(self):
+        domain = "number.grid_limit"
+        setting = entity(domain, "limit", "inverter", ("set_value",),
+                         entity_category="config", profile_category="energy")
+        states = {domain: state(domain, "1.5", min=0.5, max=2.0, step=0.25)}
+        self.assertEqual(self.build([setting], states, [domain])["capabilities"][0]["actions"], [])
+        setting["controls"] = ["set_value"]
+        self.assertEqual(self.build([setting], states)["capabilities"][0]["actions"], [])
+        (action,) = self.build([setting], states, [domain])["capabilities"][0]["actions"]
+        self.assertTrue(action["confirmation_required"])
+        self.assertEqual(action["service"], "number.set_value")
+        for value in (0.5, 1.75, 2):
+            self.assertTrue(self.catalog.valid_parameters({"value": value}, action["parameters"]))
+        for value in (0.4, 1.6, 2.25, "1.75"):
+            self.assertFalse(self.catalog.valid_parameters({"value": value}, action["parameters"]))
+
     def test_safe_metadata_and_typed_classification(self):
         camera = entity("camera.private", "cam")
         energy = entity("sensor.meter", "meter", device_class="energy")

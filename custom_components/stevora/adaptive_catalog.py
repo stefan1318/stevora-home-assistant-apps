@@ -32,6 +32,7 @@ ACTION_LABELS = {
     "volume": ("Volume", "Сила на звука"), "temperature": ("Setpoint", "Зададена температура"),
     "enable": ("Enable", "Включи"), "disable": ("Disable", "Изключи"),
     "trigger": ("Run", "Изпълни"),
+    "set_value": ("Set value", "Задай стойност"), "select_option": ("Apply mode", "Приложи режим"),
 }
 DOMAIN_CATEGORIES = {
     "climate": "climate", "water_heater": "climate", "light": "lighting",
@@ -83,7 +84,7 @@ MEASUREMENTS = {
 METADATA_ATTRIBUTES = frozenset({
     "device_class", "state_class", "unit_of_measurement", "supported_features",
     "supported_color_modes", "min_temp", "max_temp", "target_temp_step",
-    "min_color_temp_kelvin",
+    "min_color_temp_kelvin", "min", "max", "step", "options",
     *(attribute for controls in OPTIONS.values() for _, attribute in controls.values()),
 })
 
@@ -137,6 +138,18 @@ def action_specs(domain, controls, attrs, has_service):
         if control in controls:
             add(control, service, {field: {"type": "number" if upper == 1 else "integer",
                                            "min": 0, "max": upper}})
+    if domain == "number" and "set_value" in controls:
+        lower, upper, step = (attrs.get(key) for key in ("min", "max", "step"))
+        if all(number(value) for value in (lower, upper, step)) and lower < upper and step > 0:
+            add("set_value", "set_value", {"value": {
+                "type": "number", "min": lower, "max": upper, "step": step, "enforce_step": True,
+            }})
+    if domain == "select" and "select_option" in controls:
+        values = attrs.get("options")
+        if isinstance(values, (tuple, list)):
+            options = list(dict.fromkeys(value for value in values if isinstance(value, str) and value))
+            if options:
+                add("select_option", "select_option", {"option": {"type": "enum", "options": options}})
     if domain == "climate" and "temperature" in controls:
         lower, upper = attrs.get("min_temp"), attrs.get("max_temp")
         if number(lower) and number(upper) and lower <= upper:
@@ -159,6 +172,10 @@ def valid_parameters(parameters, schema):
         elif (not number(value) or not field["min"] <= value <= field["max"]
               or (field["type"] == "integer" and type(value) is not int)):
             return False
+        elif field.get("enforce_step"):
+            steps = (value - field["min"]) / field["step"]
+            if not math.isfinite(steps) or not math.isclose(steps, round(steps), abs_tol=1e-8, rel_tol=0):
+                return False
     return True
 
 
@@ -194,10 +211,18 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
             category, source = manual, "admin"
         controls = item["controls"] if item["controls"] is not None else item["available_controls"]
         actions = []
+        energy = category == "energy"
+        explicit_energy = energy and source == "admin" and item["controls"] is not None
+        if domain in {"number", "select"} and not explicit_energy:
+            controls = []
+        if energy and not explicit_energy:
+            controls = []
         if (entity_id in controllable and availability(state) == "available"
-                and (item["entity_category"] is None or advanced) and item["layout"] != "info"):
+                and (item["entity_category"] is None or advanced or
+                     (explicit_energy and item["entity_category"] == "config"))
+                and item["layout"] != "info"):
             actions = action_specs(domain, controls, attrs, has_service)
-            if advanced:
+            if advanced or energy:
                 for action in actions:
                     action["confirmation_required"] = True
         capability = {
