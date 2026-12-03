@@ -70,3 +70,10 @@ These runs predate this code baseline. No result or publication is asserted for 
 - Android debug [47063321560](https://github.com/stefan1318/Ha_android/actions/runs/47063321560) and signed/Firebase [47063327401](https://github.com/stefan1318/Ha_android/actions/runs/47063327401), source `76e5c9182168b613330dbf6e5f83ded18a80c683`.
 - iOS unsigned IPA [47063653493](https://github.com/stefan1318/stevora-ios-private/actions/runs/47063653493), source `18ca4cb0268f5b4cc627c62860e25862fa973a6e`, using the dedicated iOS Mac runner after GitHub declined to assign the hosted runner for billing.
 - The dispatch establishes no publication or owner acceptance. This checkpoint-only update follows the pinned sources above.
+
+## UI/UX 3.0 checkpoint
+
+The shared slate, violet and mint styling is integrated in OS `4364454`, Android `0cdb31d` and iOS `c24b57f6a`.
+The OS browser fixture exercises Home, Rooms, Device Details, Climate, Energy, System, Administration and Wall Panel Manager. It takes 48 captures across 1440, 820 and 390 px, comparing the active renderer under the 1.1.5 stylesheet and UI/UX 3.0 stylesheet. It checks visibility, horizontal overflow, stylesheet generation and changed screenshots. It does not evaluate the old backend or legacy page structure.
+Android compiled with its STEVORA and Assist unit suites. iOS Swift contracts and unsigned Release compilation passed. Native Android and iOS screenshot acceptance remains open.
+Complete screen-specific mobile layouts and Wall Panel ambient layout, add native screenshot acceptance and finish OS functional and accessibility coverage before dispatching a coordinated UI/UX release. The OS LAB 1.3.1 tag already exists; the workflow is prepared for the unused 1.3.2 tag.
