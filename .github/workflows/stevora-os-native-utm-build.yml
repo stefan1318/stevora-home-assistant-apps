@@ -219,6 +219,8 @@ jobs:
     name: ARM64 UEFI boot and STEVORA HTTP smoke
     runs-on: ubuntu-24.04
     needs: build-utm
+    # The optional branch-only certificate job is skipped during unified LAB builds.
+    if: ${{ !cancelled() && needs.build-utm.result == 'success' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
