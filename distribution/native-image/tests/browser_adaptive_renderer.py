@@ -391,6 +391,14 @@ with sync_playwright() as pw:
             "energy": "[data-energy-overview] meter", "system": ".system-card",
             "administration": ".management-grid", "wall-panels": "dialog[open]",
         }
+        memory_page.evaluate("visualPreview('rooms')")
+        search = memory_page.get_by_role("searchbox", name="Search rooms")
+        search.fill("Office")
+        expect(memory_page.get_by_role("button", name="Office", exact=False)).to_be_visible()
+        expect(memory_page.get_by_role("button", name="Hall", exact=False)).to_have_count(0)
+        expect(search).to_be_focused()
+        search.fill("absent room")
+        expect(memory_page.get_by_text("No rooms match this name.")).to_be_visible()
         for width, height in ((1440, 1000), (820, 1180), (390, 844)):
             memory_page.set_viewport_size({"width": width, "height": height})
             for view, selector in screens.items():

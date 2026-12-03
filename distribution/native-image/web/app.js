@@ -915,7 +915,13 @@
   }
   function roomsView(){
     const rooms=nativeRooms();
-    return hdr(t("rooms"))+'<div class="room-grid">'+roomTiles(rooms)+'</div>';
+    const matching=rooms.filter(room=>matches(localizedRoom(room)));
+    return hdr(t("rooms"))+
+      '<div class="filters room-search"><input type="search" data-search aria-label="'+
+        esc(tr("Търси помещение","Search rooms"))+'" placeholder="'+esc(t("search"))+
+        '" value="'+esc(state.filter)+'"></div>'+
+      (matching.length?'<div class="room-grid room-directory">'+roomTiles(matching)+'</div>':
+        empty(state.filter?tr("Няма помещения с това име.","No rooms match this name."):t("noData")));
   }
   function integrationView(){
     if(!state.admin)return hdr(t("integrations"))+empty(t("notAdmin"));

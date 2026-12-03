@@ -269,3 +269,9 @@ main { max-width: 1520px; padding: var(--space); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.room-directory { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: var(--space); }
+.room-directory .room-tile { min-height: 132px; display: flex; flex-direction: column; justify-content: flex-end; }
+.room-directory .room-tile strong { font-size: 1.15rem; }
+.room-search { margin-block: 0 var(--space); }
+.dashboard-overview > .actions { margin-bottom: 12px; }
