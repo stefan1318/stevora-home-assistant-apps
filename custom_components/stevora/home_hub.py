@@ -72,30 +72,32 @@ class HomeHub:
         return self._started
 
     async def async_start(self):
-        if self._started:
-            return
-        saved = await self._store.async_load()
-        if isinstance(saved, dict) and saved.get("schema_version") == SETTINGS_SCHEMA:
-            self.settings = normalized_settings(saved.get("settings"))
-        else:
-            if isinstance(saved, dict) and "schema_version" in saved:
-                raise ValueError("Unsupported STEVORA Hub settings schema")
-            self.settings = normalized_settings(saved)
-            if isinstance(saved, dict):
-                await self._save_settings(self.settings)
-        self._epoch = uuid4().hex
-        self._next_seq = 1
-        self._unsub = self.hass.bus.async_listen("state_changed", self._on_state_changed)
-        self._started = True
-        self._started_at = monotonic()
+        async with self._lock:
+            if self._started:
+                return
+            saved = await self._store.async_load()
+            if isinstance(saved, dict) and saved.get("schema_version") == SETTINGS_SCHEMA:
+                self.settings = normalized_settings(saved.get("settings"))
+            else:
+                if isinstance(saved, dict) and "schema_version" in saved:
+                    raise ValueError("Unsupported STEVORA Hub settings schema")
+                self.settings = normalized_settings(saved)
+                if isinstance(saved, dict):
+                    await self._save_settings(self.settings)
+            self._epoch = uuid4().hex
+            self._next_seq = 1
+            self._unsub = self.hass.bus.async_listen("state_changed", self._on_state_changed)
+            self._started = True
+            self._started_at = monotonic()
 
     async def async_stop(self):
-        self._started = False
-        if self._unsub is not None:
-            self._unsub()
-            self._unsub = None
-        self._last_event.clear()
-        self._events.clear()
+        async with self._lock:
+            self._started = False
+            if self._unsub is not None:
+                self._unsub()
+                self._unsub = None
+            self._last_event.clear()
+            self._events.clear()
 
     async def async_configure(self, expected_revision, patch):
         """Compare-and-swap persistent config; never accept client-derived role."""

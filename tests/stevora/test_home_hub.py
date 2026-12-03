@@ -81,6 +81,15 @@ class HomeHubRuntimeTests(unittest.TestCase):
         self.assertFalse(another.settings["notifications_enabled"])
         asyncio.run(another.async_stop())
 
+    def test_concurrent_starts_register_one_listener(self):
+        async def run():
+            hub = self.Hub(self.hass, self.entry)
+            await asyncio.gather(hub.async_start(), hub.async_start())
+            self.assertEqual(len(self.bus.handlers), 1)
+            await hub.async_stop()
+            self.assertEqual(self.bus.handlers, [])
+        asyncio.run(run())
+
     def test_flat_settings_are_migrated_without_resetting_revision(self):
         hub = self.Hub(self.hass, self.entry)
         Store.data[hub._store.key] = {"revision": 7, "track_events": False}
