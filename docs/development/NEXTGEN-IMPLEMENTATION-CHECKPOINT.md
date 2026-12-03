@@ -6,7 +6,7 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 | --- | --- | --- | --- |
 | OS 1.3.0 | `codex/unified-nextgen-os` | [`4d8a5aea7ea6698dfe3575551ef292e68cf53c70`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/4d8a5aea7ea6698dfe3575551ef292e68cf53c70) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
 | Android 2.3.0 | `codex/unified-nextgen-android` | [`ce00e4f0c9faecbd2e163b8c635fb390d54ca39f`](https://github.com/stefan1318/Ha_android/commit/ce00e4f0c9faecbd2e163b8c635fb390d54ca39f) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
-| iOS 2.7.0 | `codex/unified-nextgen-ios` | [`3821ddbd000e61e861b1ed19b75719b380fd58f8`](https://github.com/stefan1318/stevora-ios-private/commit/3821ddbd000e61e861b1ed19b75719b380fd58f8) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
+| iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
 
@@ -21,6 +21,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Hub 2.9 reports its new runtime version. Initial journal reads and resets include current readable states. Changes to read or control permissions invalidate an existing cursor even for the same account. Android consumes snapshot metrics, and Android, iOS and the native web filter activity against the snapshot when present. The state subscription still supplies complete live state and attributes. API regressions cover restart, ordinary continuation, a change to control permissions and revoked reads.
 - Latest Hub validation. OS 114 Python tests and JavaScript syntax check passed. Android STEVORA unit suite passed. iOS Swift contract checks and the unsigned device-target Xcode build passed. No final release pipeline was dispatched.
+
+- iOS Hub wire regression verifies the snapshot filters revoked events and a repeated cursor cannot loop pagination. The Swift contract checker and unsigned device-target build passed on this code baseline.
 
 ## PARTIAL
 
