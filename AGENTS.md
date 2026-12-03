@@ -1,5 +1,5 @@
 # STEVORA Ecosystem — Codex Agent Instructions
-Version: 1.0 (proposed) | Scope: STEVORA OS, Home Panel, Home Hub, Universal Integration, Android, iOS, Hey Stevora.
+Version: 1.1 (owner-approved backlight policy, 2026-12-03) | Scope: STEVORA OS, Home Panel, Home Hub, Universal Integration, Android, iOS, Hey Stevora.
 
 ## Mission and authority
 Develop STEVORA as a portable, bilingual, secure Home Assistant ecosystem. These are shared project requirements, not evidence that features are implemented. Inspect the actual repository, its existing AGENTS.md, documentation, manifests, and tests before changes. Never claim tests, builds, releases, or device verification passed unless actually executed and evidenced.
@@ -16,7 +16,7 @@ Develop STEVORA as a portable, bilingual, secure Home Assistant ecosystem. These
 2. Support connection to independent Home Assistant installations; never hardcode the Dunav server, local IP, credentials, dashboard identifiers, or a specific home.
 3. Device and room discovery must distinguish supported/unsupported, disabled, hidden and unavailable entities; do not silently discard user-selected devices. Provide diagnostics and safe manual mapping.
 4. Preserve the STEVORA premium Home Panel visual identity, responsive mobile/tablet/desktop behavior and accessible interaction; do not replace it with a generic HA interface without approval.
-5. Do not add controls for lamp backlights; the project requirement is that all lamp backlights remain ON and are not managed through STEVORA.
+5. Treat a backlight entity as a **nested capability of its parent physical device**, not a separate device/home tile. Discover it even when HA exposes a distinct light/switch entity; link it only via reliable HA device/entity registry relationships or an explicit persisted admin mapping. Render supported on/off, brightness, color, temperature and effects in the **parent's detailed device control**, respecting HA permissions, availability and actions. Never infer parent solely from names, force always-on, or hide the capability. Unresolved parent associations belong in Device & Room Manager diagnostics for manual assignment, not an invented home tile. Genuinely standalone physical lights remain standalone devices. Owner clarification (2026-12-04) supersedes earlier standalone backlight guidance.
 6. Home Hub, Home Panel, mobile apps, and Hey Stevora are independently versioned components; do not imply a feature exists merely because its UI entry exists.
 7. Voice and AI features require explicit permission handling, graceful failures, and clear separation between local and cloud processing.
 8. Preserve existing HA configuration, entity IDs, user settings, automations and permissions during upgrades.
