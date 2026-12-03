@@ -163,6 +163,27 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.command(self.api.session, self.user), ("error", "unauthorized"))
         self.assertEqual(self.projection(self.manifest, self.user, panel=association())["entities"], [])
 
+    async def test_voice_claim_rejects_competing_wakeups_and_rechecks_assignment(self):
+        second = "2" * 32
+        await self.command(self.api.enroll, self.user, name="Panel one")
+        await self.command(self.api.enroll, self.other, panel_id=second, name="Panel two")
+        await self.command(self.api.configure, self.admin, expected_revision=1,
+                           status="approved", room_id="living", pipeline_id="voice", voice=True)
+        await self.command(self.api.configure, self.admin, panel_id=second, expected_revision=1,
+                           status="approved", room_id="living", pipeline_id="voice", voice=True)
+        self.assertEqual(await self.command(self.api.claim_voice, self.other, pipeline_id="voice"),
+                         ("error", "voice_not_authorized"))
+        with patch.object(self.api, "monotonic", return_value=100):
+            self.assertTrue((await self.command(self.api.claim_voice, self.user, pipeline_id="voice"))[1]["granted"])
+            self.assertFalse((await self.command(self.api.claim_voice, self.other, panel_id=second,
+                                                 pipeline_id="voice"))[1]["granted"])
+        with patch.object(self.api, "monotonic", return_value=109):
+            self.assertTrue((await self.command(self.api.claim_voice, self.other, panel_id=second,
+                                                pipeline_id="voice"))[1]["granted"])
+        self.hass.pipelines = []
+        self.assertEqual(await self.command(self.api.claim_voice, self.user, pipeline_id="voice"),
+                         ("error", "voice_not_authorized"))
+
     async def test_state_snapshot_and_stream_are_room_and_panel_scoped(self):
         await self.command(self.api.enroll, self.user, name="Panel")
         self.assertEqual(await self.command(self.api.states, self.user), ("error", "panel_session_required"))

@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import logging
 import re
+from time import monotonic
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_READ
@@ -142,6 +143,37 @@ def _approved_panel(hass, entry, user, panel_id):
     if panel is not None and panel["user_id"] == user.id and panel["status"] == "approved" and _eligible(user):
         return panel
     return None
+
+
+@websocket_api.websocket_command({
+    "type": API + "/voice/claim",
+    vol.Required("schema_version"): int,
+    vol.Required("installation_id"): IDENTIFIER,
+    vol.Required("panel_id"): PANEL_ID,
+    vol.Required("pipeline_id"): IDENTIFIER,
+})
+@callback
+def claim_voice(hass, connection, msg):
+    """Allow one wake-triggered Assist launch per installation within a short window."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    panel = _approved_panel(hass, entry, connection.user, msg["panel_id"])
+    config = _session(hass, entry, panel) if panel is not None else None
+    if not config or not config["voice"] or config["pipeline_id"] != msg["pipeline_id"]:
+        connection.send_error(msg["id"], "voice_not_authorized", "Panel voice configuration has changed")
+        return
+    leases = hass.data[DOMAIN].setdefault("_panel_voice_leases", {})
+    now = monotonic()
+    for installation in [key for key, expiry in leases.items() if expiry <= now]:
+        del leases[installation]
+    granted = entry.entry_id not in leases
+    if granted:
+        leases[entry.entry_id] = now + 8.0
+    connection.send_result(msg["id"], {
+        "installation_id": entry.entry_id, "panel_id": panel["panel_id"],
+        "pipeline_id": config["pipeline_id"], "granted": granted,
+    })
 
 
 def _visible_ids(hass, entry, user, panel):
@@ -322,5 +354,5 @@ async def configure(hass, connection, msg):
 
 
 def register(hass):
-    for command in (enroll, session, states, subscribe_states, list_panels, configure):
+    for command in (enroll, session, states, subscribe_states, claim_voice, list_panels, configure):
         websocket_api.async_register_command(hass, command)
