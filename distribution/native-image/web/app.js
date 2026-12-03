@@ -1068,6 +1068,18 @@
        coreSettings("/config/dashboard","Всички настройки на Core","All Core settings")+'</div></section>'+
        '<div class="alert">'+esc(t("updateCaution"))+'</div><div class="system-grid">'+(cards||empty())+'</div>';
   }
+  function backupMetadata(record){
+    const labels=new Intl.NumberFormat(locale,{maximumFractionDigits:2});
+    const bytes=record.size_bytes;
+    const size=Number.isFinite(bytes)&&bytes>=0?labels.format(bytes/1048576)+" MiB":
+      Number.isFinite(record.size)&&record.size>=0?labels.format(record.size)+" MB":null;
+    const locations=Array.isArray(record.locations)?record.locations:
+      Object.hasOwn(record,"location")?[record.location]:[];
+    const destinations=[...new Set(locations.filter(location=>location===null||typeof location==="string")
+      .map(location=>location===null||location===".local"?tr("Локален архив","Local backup folder"):location))];
+    const type=record.type==="full"?tr("Пълен","Full"):record.type==="partial"?tr("Частичен","Partial"):null;
+    return [type,size,destinations.join(", ")].filter(Boolean).join(" · ");
+  }
   function backupView(){
     if(!state.admin)return hdr(t("backups"))+empty(t("notAdmin"));
     const records=(Array.isArray(state.backups)?state.backups:[]).slice()
@@ -1084,7 +1096,7 @@
     (last?'<p>'+esc(tr("Последен видим архив: ","Latest listed backup: ")+updateDate(last.date))+'</p>':"")+
     (state.backupError?'<p role="alert">'+esc(state.backupError)+'</p><button data-backup-retry>'+esc(t("tryAgain"))+'</button>':"")+
     '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button type="button" data-safe-action="backup-full" '+(!state.connected||job?.status==="running"?'disabled':'')+'>'+esc(t("backupCreate"))+'</button></div>'+
-    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(a.type||"")+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
+    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(backupMetadata(a))+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
   }
   function coreSettings(path,bg,en){
     return '<button data-core-settings="'+esc(path)+'">'+esc(tr(bg,en))+'</button>';

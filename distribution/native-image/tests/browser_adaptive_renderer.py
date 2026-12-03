@@ -37,7 +37,7 @@ with sync_playwright() as pw:
               window.backupCalls++;
               window.completeBackup=()=>request.resolve({slug:"fixture"});
             }else if(endpoint==="/backups")request.resolve({backups:[
-              {name:"Recovery fixture",slug:"fixture",date:"2026-11-29T12:00:00Z",type:"full"},
+              {name:"Recovery fixture",slug:"fixture",date:"2026-11-29T12:00:00Z",type:"full",size_bytes:1048576,locations:[null,"Test share"]},
             ]});
             else request.reject(Error("Unexpected endpoint"));
           }};
@@ -271,4 +271,6 @@ with sync_playwright() as pw:
     memory_page.evaluate("completeBackup()")
     expect(memory_page.get_by_role("status")).to_contain_text("Backup created")
     expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
+    expect(memory_page.get_by_text("Full · 1 MiB · Local backup folder, Test share")).to_be_visible()
+    expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()
     browser.close()
