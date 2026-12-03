@@ -97,3 +97,12 @@ test("advanced children appear in a physical device group without a standalone t
   assert.equal(groups[0].featured.id, parent.id);
   assert.deepEqual(groups[0].members.map(row => row.id), [child.id, parent.id]);
 });
+
+test("consumes the shared v2 fixture with climate, energy and a scoped advanced child", () => {
+  const snapshot = require("../../../contracts/adaptive/v2/experience.json");
+  assert.equal(ui.valid(snapshot, "fixture-home-a"), true);
+  assert.equal(ui.valid(snapshot, "fixture-home-b"), false);
+  assert.deepEqual(ui.rows(snapshot, "energy", "", "", "en").map(item => item.id), ["registry:meter"]);
+  assert.equal(snapshot.climate[0].zones[0].controller_id, "registry:air");
+  assert.ok(!ui.rows(snapshot, null, "", "", "en").some(item => item.advanced_child));
+});

@@ -24,6 +24,26 @@ with sync_playwright() as pw:
     startup = "nav();initAuth().catch(e=>showLogin(formatError(e)));"
     assert startup in app
     memory_page.add_script_tag(content=app.replace(startup, """
+      window.backupTest = {
+        open() {
+          state.login=false; state.admin=true; state.connected=true; state.view="backups";
+          state.backups=[]; state.backupJob=null; state.backupError="";
+          window.backupCalls=0;
+          state.ws={readyState:WebSocket.OPEN,send(raw){
+            const {id,endpoint}=JSON.parse(raw);
+            const request=state.pending.get(id);
+            clearTimeout(request.timer); state.pending.delete(id);
+            if(endpoint==="/backups/new/full"){
+              window.backupCalls++;
+              window.completeBackup=()=>request.resolve({slug:"fixture"});
+            }else if(endpoint==="/backups")request.resolve({backups:[
+              {name:"Recovery fixture",slug:"fixture",date:"2026-11-29T12:00:00Z",type:"full"},
+            ]});
+            else request.reject(Error("Unexpected endpoint"));
+          }};
+          renderContent();
+        }
+      };
       window.updateTest = {
         open(info) {
           state.admin=true; state.connected=true; state.view="updates";
@@ -239,4 +259,15 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Data as of", exact=False)).to_contain_text("Update service unavailable")
     expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
     expect(memory_page.get_by_role("button",name="Retry loading")).to_be_visible()
+    memory_page.evaluate("backupTest.open()")
+    create_backup = memory_page.get_by_role("button", name="Create full backup")
+    expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    create_backup.click()
+    expect(create_backup).to_be_disabled()
+    expect(memory_page.get_by_role("status")).to_contain_text("Creating backup")
+    assert memory_page.evaluate("backupCalls") == 1
+    memory_page.evaluate("completeBackup()")
+    expect(memory_page.get_by_role("status")).to_contain_text("Backup created")
+    expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
     browser.close()

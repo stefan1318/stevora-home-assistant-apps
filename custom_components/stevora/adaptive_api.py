@@ -14,7 +14,7 @@ from .adaptive_catalog import LABELS, VERSION, build_catalog, metadata_signature
 from .admin_managers import require_admin
 from .const import DOMAIN
 from .discovery import build_manifest
-from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, build_experience
+from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, accepts_schema, build_experience
 from .localization import localized_manifest
 from .permissions import project_manifest_for_user
 from .panel_registry import panel_for_user
@@ -32,7 +32,7 @@ def _prepare(hass, connection, msg, version=VERSION):
     if not entries:
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return None
-    if msg.get("schema_version", version) != version:
+    if not accepts_schema(msg, version):
         connection.send_error(msg["id"], "unsupported_version", f"Supported schema: {version}")
         return None
     return entries[0]
@@ -65,7 +65,8 @@ def snapshot(hass, connection, msg):
 
 @websocket_api.websocket_command({
     "type": BOOTSTRAP_COMMAND,
-    vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("supported_schema_versions"): vol.All([vol.All(int, vol.Range(min=1))], vol.Length(min=1, max=8)),
     vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
     vol.Optional("language"): vol.In(("bg", "en")),
 })
@@ -96,14 +97,20 @@ def subscribe(hass, connection, msg):
 
 @websocket_api.websocket_command({
     "type": BOOTSTRAP_COMMAND + "/subscribe",
-    vol.Required("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("schema_version"): vol.All(int, vol.Range(min=1)),
+    vol.Optional("supported_schema_versions"): vol.All([vol.All(int, vol.Range(min=1))], vol.Length(min=1, max=8)),
+    vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
     vol.Optional("language"): vol.In(("bg", "en")),
 })
 @callback
 def experience_subscribe(hass, connection, msg):
     entry = _prepare(hass, connection, msg, SCHEMA_VERSION)
-    if entry is not None:
-        _subscribe(hass, connection, msg, entry, experience=True)
+    if entry is None:
+        return
+    if msg.get("installation_id", entry.entry_id) != entry.entry_id:
+        connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    _subscribe(hass, connection, msg, entry, experience=True)
 
 
 def _subscribe(hass, connection, msg, entry, *, experience):
@@ -125,7 +132,10 @@ def _subscribe(hass, connection, msg, entry, *, experience):
         updated = snapshot_revision()
         if updated != revision:
             revision = updated
-            connection.send_event(msg["id"], {"revision": revision})
+            event = {"revision": revision}
+            if experience:
+                event.update(schema_version=SCHEMA_VERSION, installation_id=entry.entry_id)
+            connection.send_event(msg["id"], event)
 
     @callback
     def invalidate(_event):

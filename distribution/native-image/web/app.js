@@ -72,7 +72,7 @@
     store:[],appErrors:{},backups:[],system:{},userList:[],messages:[],installations:{},
     room:"",filter:"",busy:false,error:"",lastError:"",selectedApp:"",stevoraManifest:null,
     temperatureUnit:null,deviceCommands:new Set(),adaptiveCatalog:null,adaptiveStates:new Map(),adaptiveSubscription:null,
-    memoryHealth:null,memoryData:null,readableAutomations:[],updateError:"",updateFetchedAt:null,backupError:"",
+    memoryHealth:null,memoryData:null,readableAutomations:[],updateError:"",updateFetchedAt:null,backupError:"",backupJob:null,
   };
   const backlight = e => /back[ _-]?light|подсвет/i.test([e.entity_id,e.name,e.attributes?.friendly_name,e.original_name].join(" "));
   const isAllowed = e => !!e && !backlight(e) &&
@@ -105,7 +105,7 @@
     for(const pending of state.pending.values())pending.reject(new Error("Session ended"));
     state.pending.clear();
     state.people=[];state.presenceError=false;mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
-    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.updateFetchedAt=null;state.backupError="";state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
+    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.updateFetchedAt=null;state.backupError="";state.backupJob=null;state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
@@ -268,7 +268,7 @@
   }
   async function subscribeAdaptive(ws) {
     const id=state.id;
-    const result=await tryCall({type:"stevora/os/v2/experience/subscribe",schema_version:2,language:locale},null);
+    const result=await tryCall({type:"stevora/os/v2/experience/subscribe",supported_schema_versions:[2],language:locale},null);
     if(ws===state.ws)state.adaptiveSubscription=result?.revision ? id : null;
   }
   function scheduleSync(){
@@ -457,7 +457,7 @@
         tryCall({type:"config/area_registry/list"},[]),
         tryCall({type:"config/entity_registry/list"},[]),
         tryCall({type:"config/device_registry/list"},[]),
-        tryCall({type:"stevora/os/v2/experience",schema_version:2,language:locale},null),
+        tryCall({type:"stevora/os/v2/experience",supported_schema_versions:[2],language:locale},null),
         tryCall({type:"get_config"},null),
       ]);
       const people=await tryCall({type:"stevora/os/v1/people"},[]);
@@ -1003,11 +1003,20 @@
   }
   function backupView(){
     if(!state.admin)return hdr(t("backups"))+empty(t("notAdmin"));
-    const records=Array.isArray(state.backups)?state.backups:[];
+    const records=(Array.isArray(state.backups)?state.backups:[]).slice()
+      .sort((left,right)=>(Date.parse(right.date)||0)-(Date.parse(left.date)||0));
+    const last=records.find(item=>Number.isFinite(Date.parse(item.date)));
+    const job=state.backupJob;
+    const jobLabel=job?.status==="running"?tr("Създаване на архив…","Creating backup…"):
+      job?.status==="created"?tr("Архивът е създаден. Провери възстановяването отделно.","Backup created. Verify restoration separately."):
+      job?.status==="submitted"?tr("Заявката е приета. Провери списъка с архиви.","Request accepted. Check the backup list."):
+      job?.status==="failed"?tr("Създаването на архив не успя.","Backup creation failed."):"";
     return hdr(t("backups"),t("managed"))+
-    '<div class="alert">'+esc(t("backupCaution"))+' '+coreSettings("/config/backup","Настройки за архиви","Backup settings")+'</div>'+
+    '<div class="alert">'+esc(t("backupCaution"))+' '+coreSettings("/config/backup","Архиви и възстановяване","Backups and restore")+'</div>'+
+    '<p role="status">'+esc(jobLabel)+'</p>'+
+    (last?'<p>'+esc(tr("Последен видим архив: ","Latest listed backup: ")+updateDate(last.date))+'</p>':"")+
     (state.backupError?'<p role="alert">'+esc(state.backupError)+'</p><button data-backup-retry>'+esc(t("tryAgain"))+'</button>':"")+
-    '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button data-safe-action="backup-full">'+esc(t("backupCreate"))+'</button></div>'+
+    '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button type="button" data-safe-action="backup-full" '+(!state.connected||job?.status==="running"?'disabled':'')+'>'+esc(t("backupCreate"))+'</button></div>'+
     '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(a.type||"")+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
   }
   function coreSettings(path,bg,en){
@@ -1031,8 +1040,16 @@
   }
   function assistView(){
     const top=hdr("STEVORA Assist")+(state.admin?'<div class="actions">'+managementButton("assist","Настройки на асистентите","Assist Manager")+coreSettings("/config/voice-assistants/assistants","Гласови асистенти","Voice pipelines")+'</div>':"");
+    const pipeline=state.pipeline;
+    const available=state.agent?[
+      pipeline?.name,
+      pipeline?.language?.toUpperCase(),
+      tr("Текст","Text"),
+      pipeline?.stt_engine?tr("Разпознаване на реч","Speech recognition"):null,
+      pipeline?.tts_engine?tr("Гласов отговор","Spoken response"):null,
+    ].filter(Boolean):[];
     if(!state.agent)return top+empty(tr("Няма достъпен разговорен агент.","No available conversation agent."));
-    return top+voiceButton()+
+    return top+'<p class="assist-capabilities">'+esc(available.join(" · "))+'</p>'+voiceButton()+
     '<section class="panel"><div id="chat-messages" class="chat">'+(state.messages.map(m=>'<p class="'+(m.role==="user"?"mine":"theirs")+'">'+esc(m.text)+'</p>').join(""))+'</div>'+
     '<form data-form="assist"><input name="message" maxlength="500" required autocomplete="off" placeholder="'+esc(t("prompt"))+'"><button type="submit">'+esc(t("send"))+'</button></form></section>';
   }
@@ -1555,10 +1572,22 @@
   }
   async function createBackup(){
     if(!state.admin)throw new Error(t("notAdmin"));
+    if(!state.connected||state.backupJob?.status==="running")return;
     if(!confirm(t("confirm")+": "+t("backupCreate")+"?"))return;
-    // Non-destructive backup creation is enabled, but restore is not.
-    await supervisor("/backups/new/full","POST",{name:"STEVORA OS test backup"});
-    await loadAdmin("backups");renderContent();
+    const job={status:"running"},socket=state.ws;
+    state.backupJob=job;
+    renderContent();
+    try{
+      const result=await supervisor("/backups/new/full","POST",{name:"STEVORA OS backup"});
+      if(state.backupJob!==job)return;
+      job.status=result?.slug?"created":"submitted";
+      if(socket===state.ws)await loadAdmin("backups");
+    }catch(error){
+      if(state.backupJob===job)job.status="failed";
+      throw error;
+    }finally{
+      if(state.backupJob===job&&state.view==="backups")renderContent();
+    }
   }
   function voiceButton(){
     if(!state.pipeline?.stt_engine)return "";

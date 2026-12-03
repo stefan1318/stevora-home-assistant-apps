@@ -7,6 +7,13 @@ BOOTSTRAP_COMMAND = "stevora/os/v2/experience"
 SCHEMA_VERSION = 2
 
 
+def accepts_schema(request, version):
+    """Apply the exact version and list of supported versions when supplied."""
+    return request.get("schema_version", version) == version and version in request.get(
+        "supported_schema_versions", (version,),
+    )
+
+
 def climate_topology(catalog):
     """Describe independent controls and explicitly grouped heat-pump zones."""
     capabilities = {item["id"]: item for item in catalog["capabilities"]}

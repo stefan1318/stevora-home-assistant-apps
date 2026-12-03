@@ -94,6 +94,13 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(admin["devices"][0]["override"], overrides["device:a"])
         self.assertEqual(admin["management"]["configuration_revision"], 2)
 
+    def test_experience_schema_negotiates_supported_versions_without_downgrade(self):
+        accepts = self.experience.accepts_schema
+        self.assertTrue(accepts({"supported_schema_versions": [3, 2]}, 2))
+        self.assertTrue(accepts({"schema_version": 2}, 2))
+        self.assertFalse(accepts({"supported_schema_versions": [1, 3]}, 2))
+        self.assertFalse(accepts({"schema_version": 1, "supported_schema_versions": [1, 2]}, 2))
+
     def test_experience_navigation_uses_only_scoped_members_and_merges_systems(self):
         meter = entity("sensor.meter", "meter", "grid", device_class="power")
         solar = entity("sensor.solar", "solar", "inverter", device_class="energy")
