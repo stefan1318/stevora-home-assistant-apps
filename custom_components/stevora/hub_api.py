@@ -1,6 +1,9 @@
 """Authenticated Home Hub API. Never bypass Home Assistant entity permissions."""
 from __future__ import annotations
 
+from hashlib import sha256
+import json
+
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
@@ -89,6 +92,31 @@ async def hub_events(hass, connection, msg):
     })
 
 
+@websocket_api.websocket_command({
+    "type": "stevora/os/v2/hub/events",
+    vol.Required("schema_version"): 2,
+    vol.Required("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
+    vol.Optional("cursor"): {
+        vol.Required("epoch"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("scope"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("seq"): vol.All(int, vol.Range(min=0)),
+    },
+    vol.Optional("limit", default=40): vol.All(int, vol.Range(min=1, max=100)),
+})
+@websocket_api.async_response
+async def recover_hub_events(hass, connection, msg):
+    entry, hub = _resolve(hass, connection, msg)
+    if hub is None:
+        return
+    if entry.entry_id != msg["installation_id"]:
+        connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
+        return
+    _, ids = _visible(hass, entry, connection.user)
+    scope = sha256(json.dumps([entry.entry_id, connection.user.id, sorted(ids)]).encode()).hexdigest()
+    page = hub.recover_events(ids, scope, msg.get("cursor"), msg["limit"])
+    connection.send_result(msg["id"], {"schema_version": 2, "installation_id": entry.entry_id, **page})
+
+
 @websocket_api.websocket_command({"type": "stevora/hub/scenes"})
 @websocket_api.async_response
 async def hub_scenes(hass, connection, msg):
@@ -167,5 +195,5 @@ async def hub_config_update(hass, connection, msg):
 
 
 def register(hass):
-    for command in (hub_status, hub_events, hub_scenes, hub_config_get, hub_config_update):
+    for command in (hub_status, hub_events, recover_hub_events, hub_scenes, hub_config_get, hub_config_update):
         websocket_api.async_register_command(hass, command)

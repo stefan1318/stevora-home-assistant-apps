@@ -172,9 +172,9 @@ class HubApiTests(unittest.TestCase):
         self.assertIsNone(self.call(self.api.hub_events))
         self.assertEqual(self.errors[0][1], "not_configured")
 
-    def test_registers_five_commands(self):
+    def test_registers_six_commands(self):
         self.api.register(self.hass)
-        self.assertEqual(len(self.commands), 5)
+        self.assertEqual(len(self.commands), 6)
 
 
 if __name__ == "__main__":

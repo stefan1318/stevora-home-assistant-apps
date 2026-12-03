@@ -12,11 +12,13 @@ from collections import deque
 from copy import deepcopy
 from datetime import datetime, timezone
 from time import monotonic
+from uuid import uuid4
 
 from homeassistant.helpers.storage import Store
 
 HUB_VERSION = "1.0.0-beta.1"
 STORAGE_VERSION = 1
+SETTINGS_SCHEMA = 2
 DEFAULT_DOMAINS = (
     "climate", "light", "switch", "fan", "cover", "lock",
     "media_player", "sensor", "binary_sensor", "scene", "automation",
@@ -62,6 +64,7 @@ class HomeHub:
         self._started_at = None
         self._events = deque(maxlen=250)
         self._next_seq = 1
+        self._epoch = None
         self._last_event = {}
 
     @property
@@ -72,7 +75,16 @@ class HomeHub:
         if self._started:
             return
         saved = await self._store.async_load()
-        self.settings = normalized_settings(saved)
+        if isinstance(saved, dict) and saved.get("schema_version") == SETTINGS_SCHEMA:
+            self.settings = normalized_settings(saved.get("settings"))
+        else:
+            if isinstance(saved, dict) and "schema_version" in saved:
+                raise ValueError("Unsupported STEVORA Hub settings schema")
+            self.settings = normalized_settings(saved)
+            if isinstance(saved, dict):
+                await self._save_settings(self.settings)
+        self._epoch = uuid4().hex
+        self._next_seq = 1
         self._unsub = self.hass.bus.async_listen("state_changed", self._on_state_changed)
         self._started = True
         self._started_at = monotonic()
@@ -92,9 +104,12 @@ class HomeHub:
                 return None
             merged = {**self.settings, **patch, "revision": expected_revision + 1}
             updated = normalized_settings(merged)
-            await self._store.async_save(updated)
+            await self._save_settings(updated)
             self.settings = updated
             return deepcopy(updated)
+
+    async def _save_settings(self, settings):
+        await self._store.async_save({"schema_version": SETTINGS_SCHEMA, "settings": settings})
 
     def _on_state_changed(self, event):
         if not self._started or not self.settings["track_events"]:
@@ -149,6 +164,28 @@ class HomeHub:
             deepcopy(item) for item in self._events
             if item["seq"] > since and item["entity_id"] in allowed
         ][-limit:]
+
+    def recover_events(self, visible_entity_ids, scope, cursor, limit=40):
+        """Return ordered pages or signal that the caller must discard cached state."""
+        head = self._next_seq - 1
+        oldest = self._events[0]["seq"] if self._events else self._next_seq
+        since = cursor["seq"] if cursor is not None else oldest - 1
+        reset = cursor is not None and (
+            cursor["epoch"] != self._epoch or cursor["scope"] != scope
+            or since < oldest - 1 or since > head
+        )
+        if reset:
+            since = oldest - 1
+        allowed = set(visible_entity_ids)
+        pending = [event for event in self._events if event["seq"] > since and event["entity_id"] in allowed]
+        page = pending[:limit]
+        more = len(pending) > limit
+        return {
+            "events": deepcopy(page),
+            "has_more": more,
+            "reset_required": reset,
+            "cursor": {"epoch": self._epoch, "scope": scope, "seq": page[-1]["seq"] if more else head},
+        }
 
     def notifications_for(self, visible_entity_ids, limit=20):
         if not self.settings["notifications_enabled"]:

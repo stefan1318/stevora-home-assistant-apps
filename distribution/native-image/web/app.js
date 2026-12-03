@@ -109,7 +109,7 @@
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
-    state.currentUser=null;state.pipeline=null;state.messages=[];state.userList=[];state.admin=false;state.authorized=false;
+    hubActivity=null;state.currentUser=null;state.pipeline=null;state.messages=[];state.userList=[];state.admin=false;state.authorized=false;
   }
   function saveAuth(record) {
     const expiry=Date.now()+Math.max(30,Number(record.expires_in||1800)-40)*1000;
@@ -505,6 +505,8 @@
       const locationView=requestedView();
       if(location.hash.startsWith("#view=")&&viewAvailable(locationView))state.view=locationView;
       if(state.admin)await loadAdmin(state.view);
+      await recoverHubActivity(state.stevoraManifest?.installation_id,user?.id,socket,request);
+      if(socket!==state.ws||request!==syncSerial)return;
       renderContent();
       document.dispatchEvent(new Event("stevora-device-update"));
     } catch(err){notice(formatError(err),true);renderContent()}
@@ -813,6 +815,29 @@
         esc(localizedRoom(room))+'</strong><small>'+esc(label+sensors)+'</small></button>';
     }).join("")||empty();
   }
+  let hubActivity=null;
+  async function recoverHubActivity(installation,user,socket,request){
+    if(!installation||!user){
+      hubActivity=null;
+      return;
+    }
+    const same=hubActivity?.installation===installation&&hubActivity.user===user;
+    let cursor=same?hubActivity.cursor:null,records=same?hubActivity.records:[];
+    for(let page=0;page<7;page++){
+      const reply=await tryCall({type:"stevora/os/v2/hub/events",schema_version:2,installation_id:installation,
+        ...(cursor?{cursor}:{}),limit:40},null);
+      if(socket!==state.ws||request!==syncSerial)return;
+      if(reply?.schema_version!==2||reply.installation_id!==installation||!reply.cursor||!Array.isArray(reply.events)){
+        hubActivity=null;
+        return;
+      }
+      if(reply.reset_required)records=[];
+      records=records.concat(reply.events).slice(-20);
+      cursor=reply.cursor;
+      if(!reply.has_more)break;
+    }
+    hubActivity={installation,user,cursor,records};
+  }
   function home(){
     const available=count();
     const climates=state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e));
@@ -820,7 +845,14 @@
     const energy=StevoraAdaptive.categories(state.adaptiveCatalog).get("energy");
     const energyShortcut=energy?'<div class="actions"><button type="button" data-view="system:energy">'+
       esc(energy[locale]||tr("Енергия","Energy"))+'</button></div>':"";
-    return hdr("STEVORA "+t("home"))+energyShortcut+
+    const activity=hubActivity?.installation===state.stevoraManifest?.installation_id &&
+      hubActivity?.user===state.currentUser?.id ? hubActivity?.records.slice(-5).reverse() : [];
+    const recent=activity?.length?'<section class="panel"><h2>'+esc(tr("Последни събития","Recent activity"))+
+      '</h2><ol>'+activity.map(event=>{
+        const item=deviceProfile(event.entity_id);
+        return item?'<li>'+esc(item.name+" · "+consumerState(event.state,tr)+" · "+updateDate(event.at))+'</li>':"";
+      }).join("")+'</ol></section>':"";
+    return hdr("STEVORA "+t("home"))+energyShortcut+recent+
     '<div class="metrics">'+stat(tr("Записи","Entities"),state.entities.length)+stat(tr("Достъпни записи","Available entities"),available)+
       stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div>'+
     '<section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+

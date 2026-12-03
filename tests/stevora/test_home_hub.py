@@ -81,6 +81,44 @@ class HomeHubRuntimeTests(unittest.TestCase):
         self.assertFalse(another.settings["notifications_enabled"])
         asyncio.run(another.async_stop())
 
+    def test_flat_settings_are_migrated_without_resetting_revision(self):
+        hub = self.Hub(self.hass, self.entry)
+        Store.data[hub._store.key] = {"revision": 7, "track_events": False}
+        asyncio.run(hub.async_start())
+        self.assertEqual(hub.settings["revision"], 7)
+        self.assertFalse(hub.settings["track_events"])
+        self.assertEqual(Store.data[hub._store.key]["schema_version"], 2)
+        self.assertEqual(Store.data[hub._store.key]["settings"], hub.settings)
+
+    def test_recovery_pages_are_ordered_and_bound_to_scope_and_epoch(self):
+        hub = self.Hub(self.hass, self.entry)
+        asyncio.run(hub.async_start())
+        self.bus.send("light.public", "off", "on")
+        self.bus.send("light.private", "off", "on")
+        self.bus.send("light.public", "on", "off")
+        page = hub.recover_events({"light.public"}, "scope-a", None, limit=1)
+        self.assertTrue(page["has_more"])
+        self.assertEqual([event["seq"] for event in page["events"]], [1])
+        second = hub.recover_events({"light.public"}, "scope-a", page["cursor"], limit=1)
+        self.assertFalse(second["has_more"])
+        self.assertEqual([event["seq"] for event in second["events"]], [3])
+        isolated = hub.recover_events(set(), "scope-b", page["cursor"])
+        self.assertTrue(isolated["reset_required"])
+        self.assertEqual(isolated["events"], [])
+        asyncio.run(hub.async_stop())
+        asyncio.run(hub.async_start())
+        self.assertTrue(hub.recover_events({"light.public"}, "scope-a", second["cursor"])["reset_required"])
+
+    def test_recovery_detects_an_expired_cursor(self):
+        hub = self.Hub(self.hass, self.entry)
+        asyncio.run(hub.async_start())
+        initial = hub.recover_events({"light.public"}, "scope", None)
+        for index in range(260):
+            self.bus.send(f"light.item_{index}", "off", "on")
+        page = hub.recover_events({"light.public"}, "scope", initial["cursor"])
+        self.assertTrue(page["reset_required"])
+        self.assertEqual(page["cursor"]["seq"], 260)
+
     def test_per_installation_preferences_are_separate(self):
         first = self.Hub(self.hass, self.entry)
         second = self.Hub(self.hass, types.SimpleNamespace(entry_id="other-home"))
