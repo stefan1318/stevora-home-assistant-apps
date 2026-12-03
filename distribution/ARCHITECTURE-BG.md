@@ -38,7 +38,7 @@ HA Core, Supervisor и HA OS базовите компоненти се изпо
 - Стартира на `/` (основен URL); `/stevora-os` **няма продуктова роля**.
 - Запазва съществуващите реализирани механизми на HA auth/login, HA Core WebSocket API, permissions и deep-link routing.
 - Всички екрани са STEVORA-branded. За да постигнем пълна функционалност без опасно пренаписване от нулата, може да се използват проверени вътрешни компоненти от fork-а на HA frontend (например auth, integrations config flows, Apps, automation editor), адаптирани към STEVORA shell/дизайн и допълвани от собствени компоненти.
-- Забрана за hardcoded Dunav entities, фалшиви статуси, backlight controls.
+- Забрана за hardcoded Dunav entities и фалшиви статуси. Backlight entities се откриват и управляват като обикновени осветителни capabilities според поддръжката и правата, без глобално always-on правило.
 - Няма пренасочване на клиента към stock HA GUI за нормални Settings/Apps/Integrations workflows.
 
 ### Компонент B — Core/Supervisor backend
@@ -65,7 +65,7 @@ HA Core, Supervisor и HA OS базовите компоненти се изпо
 | Първи boot/setup | image boot → STEVORA URL / → auth, language, discovery, rooms | Не |
 | Full frontend | няма видим HA shell, 100% STEVORA navigation, desktop/mobile | Не |
 | Home/Rooms/Devices | пренесени alpha controllers, HA scoped permissions, BG/EN | Прототип |
-| Climate/Lights/Scenes | capability-aware actions, няма backlight actions | Прототип |
+| Climate/Lights/Scenes | capability-aware actions, включително разрешени backlight actions при реална HA поддръжка | Прототип |
 | Integrations | setup/configure/reload/remove native authorized UI | Read-only прототип |
 | Apps/Add-ons | store, install/update/uninstall, options, logs, ingress | Не |
 | Automations | full create/edit/trigger/schedules | Не |
