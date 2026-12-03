@@ -24,6 +24,22 @@ with sync_playwright() as pw:
     startup = "nav();initAuth().catch(e=>showLogin(formatError(e)));"
     assert startup in app
     memory_page.add_script_tag(content=app.replace(startup, """
+      window.networkTest = {
+        open(){
+          state.admin=true;state.connected=true;
+          this.writes=[];
+          state.ws={readyState:WebSocket.OPEN,send:raw=>{
+            const {id,endpoint,data}=JSON.parse(raw);
+            const pending=state.pending.get(id);
+            clearTimeout(pending.timer);state.pending.delete(id);
+            if(endpoint==="/network/info")pending.resolve({interfaces:[{interface:"eth0",type:"ethernet",
+              ipv4:{method:"static",address:["192.168.10.2/24"],gateway:"192.168.10.1",nameservers:["192.168.10.1"]}}]});
+            else if(endpoint==="/network/interface/eth0/update"){this.writes.push(data);pending.resolve({});}
+            else pending.resolve({});
+          }};
+          return management.run("network");
+        }
+      };
       window.backupTest = {
         open() {
           state.login=false; state.admin=true; state.connected=true; state.view="backups";
@@ -260,6 +276,38 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Data as of", exact=False)).to_contain_text("Update service unavailable")
     expect(memory_page.locator(".update-summary dd strong")).to_have_text("1.1.1")
     expect(memory_page.get_by_role("button",name="Retry loading")).to_be_visible()
+    memory_page.evaluate("networkTest.open()")
+    memory_page.get_by_role("button", name="Edit", exact=True).click()
+    addresses = memory_page.get_by_label("CIDR addresses, comma separated")
+    addresses.fill("192.168.10.3/33")
+    memory_page.get_by_role("button", name="Save", exact=True).click()
+    expect(memory_page.get_by_text("Check the IPv4 addresses, prefixes, gateway and DNS.")).to_be_visible()
+    assert memory_page.evaluate("networkTest.writes.length") == 0
+    addresses.fill("192.168.10.3/24")
+    gateway = memory_page.get_by_label("Gateway", exact=True)
+    dns = memory_page.get_by_label("DNS", exact=True)
+    gateway.fill("192.168.10.999")
+    memory_page.get_by_role("button", name="Save", exact=True).click()
+    expect(memory_page.get_by_text("Check the IPv4 addresses, prefixes, gateway and DNS.")).to_be_visible()
+    gateway.fill("192.168.10.1")
+    dns.fill("192.168.10.1, ::1")
+    memory_page.get_by_role("button", name="Save", exact=True).click()
+    expect(memory_page.get_by_text("Check the IPv4 addresses, prefixes, gateway and DNS.")).to_be_visible()
+    assert memory_page.evaluate("networkTest.writes.length") == 0
+    dns.fill("192.168.10.1")
+    memory_page.get_by_role("button", name="Save", exact=True).click()
+    expect(memory_page.get_by_text("Addresses: 192.168.10.2/24 → 192.168.10.3/24")).to_be_visible()
+    expect(memory_page.get_by_text("ha network update eth0 --ipv4-method auto")).to_be_visible()
+    memory_page.get_by_role("button", name="Cancel", exact=True).click()
+    assert memory_page.evaluate("networkTest.writes.length") == 0
+    memory_page.get_by_role("button", name="Save", exact=True).click()
+    memory_page.get_by_role("button", name="Apply IPv4").click()
+    memory_page.wait_for_function("networkTest.writes.length === 1")
+    assert memory_page.evaluate("networkTest.writes[0].ipv4") == {
+        "method": "static", "address": ["192.168.10.3/24"],
+        "gateway": "192.168.10.1", "nameservers": ["192.168.10.1"],
+    }
+    memory_page.locator("dialog[open]").evaluate_all("(dialogs) => dialogs.forEach(dialog => dialog.close())")
     memory_page.evaluate("backupTest.open()")
     create_backup = memory_page.get_by_role("button", name="Create full backup")
     expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()

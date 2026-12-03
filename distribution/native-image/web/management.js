@@ -12,7 +12,7 @@ function profileGlyph(icon) {
 "use strict";
 
 // Core and Supervisor authorize every operation using the active user's connection.
-function createStevoraManagement({call, supervisor, rest, tr, refresh, setLanguage, currentLanguage, report=()=>{}, showResult=()=>{}}) {
+function createStevoraManagement({call, supervisor, rest, tr, refresh, setLanguage, currentLanguage, report=()=>{}, showResult=()=>{}, confirmNetwork}) {
   const l = tr;
   const pick = (key,label,options,value) => ({key,label,options,value});
   const field = (key,label,value="",type="text",extra={}) => ({key,label,value,type,...extra});
@@ -222,7 +222,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
           const ipv4={method:v.method};
           if(v.method==="static"){
             const isAddress=value=>{const parts=value.split(".");return parts.length===4&&
-              parts.every(part=>/^\d{1,3}$/.test(part)&&Number(part)<=255);};
+              parts.every(part=>/^(0|[1-9]\d{0,2})$/.test(part)&&Number(part)<=255);};
             const isCIDR=value=>{const [address,prefix,...extra]=value.split("/");return !extra.length&&
               isAddress(address)&&/^\d{1,2}$/.test(prefix)&&Number(prefix)<=32;};
             ipv4.address=list(v.address);ipv4.gateway=v.gateway.trim()||null;ipv4.nameservers=list(v.dns);
@@ -230,12 +230,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
               !ipv4.nameservers.every(isAddress))throw Error(l("Провери IPv4 адресите, префиксите, шлюза и DNS.",
                 "Check the IPv4 addresses, prefixes, gateway and DNS."));
           }
-          const summary=[id,ip.method+" → "+v.method,
-            (ip.address||[]).join(", ")+" → "+(ipv4.address||[]).join(", "),
-            (ip.gateway||"")+" → "+(ipv4.gateway||""),
-            (ip.nameservers||[]).join(", ")+" → "+(ipv4.nameservers||[]).join(", ")].join("\n");
-          if(!confirm(l("Промяната може да прекъсне връзката. Осигури достъп през локалната конзола.",
-            "This can disconnect you. Make sure you have local console access.")+"\n\n"+summary))return false;
+          if(!await confirmNetwork({id, before:ip, after:ipv4}))return false;
           await supervisor("/network/interface/"+encodeURIComponent(id)+"/update","POST",{ipv4});await refresh();
         });
     },l("Редактирай","Edit"));

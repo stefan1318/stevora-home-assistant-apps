@@ -31,6 +31,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - #44 Backups now display size and known destinations from Supervisor. Chromium passed backup creation, metadata display and presence of the restore route. Actual restore stays under owner acceptance.
 
+- #44 IPv4 changes require review of the old and new method, addresses, gateway and DNS. Cancel is the default focus. The dialog provides local console recovery and refuses confirmation after the session is lost. Browser checks cover valid submission, invalid CIDR/gateway/DNS and cancellation. The native renderer suite passed 11 tests.
+
 ## PARTIAL
 
 - Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
@@ -41,7 +43,7 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
 - Android `AssistVoiceInteractionService` already implements the approved background panel path. Physical verification is listed below.
-- Continue #44 P1 System controls in `distribution/native-image/web/app.js`. Extend IPv4 configuration confirmation with old and new values and a recovery path, and add valid/invalid IPv4 browser cases before final release dispatch.
+- Continue the remaining #44–47 audit and recovery coverage after the explicitly authorized test build dispatch.
 
 ## PENDING OWNER TESTS
 

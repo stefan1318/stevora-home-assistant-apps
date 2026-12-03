@@ -1557,8 +1557,39 @@
     await openFlow(domain);
   }
   const tr=(bg,en)=>locale==="bg"?bg:en;
+  function confirmNetwork({id,before,after}){
+    const originalSocket=state.ws;
+    const dialog=document.createElement("dialog"),title=document.createElement("h2");
+    const summary=document.createElement("pre"),recovery=document.createElement("p");
+    const apply=document.createElement("button"),cancel=document.createElement("button");
+    const value=(entry,key)=>Array.isArray(entry[key])?entry[key].join(", "):entry[key];
+    title.textContent=tr("Потвърди промяната на IPv4","Confirm IPv4 change")+" · "+id;
+    summary.textContent=[
+      ["method",tr("Режим","Method")],["address",tr("Адреси","Addresses")],
+      ["gateway",tr("Шлюз","Gateway")],["nameservers","DNS"],
+    ].map(([key,label])=>label+": "+(value(before,key)||"—")+" → "+(value(after,key)||"—")).join("\n");
+    recovery.textContent=tr(
+      "Връзката може да прекъсне. Запази старите стойности и осигури локална конзола, преди да приложиш. В конзолата използвай ha network info. Възстанови старите настройки или върни DHCP, ако мрежата го поддържа, с командата по-долу.",
+      "The connection may drop. Keep the prior values and ensure local console access before applying. Run ha network info at the console. Restore the prior settings or, if your network supports DHCP, use the command below.");
+    const command=document.createElement("pre");
+    if(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(id))command.textContent="ha network update "+id+" --ipv4-method auto";
+    apply.textContent=tr("Приложи IPv4","Apply IPv4");
+    cancel.textContent=tr("Отказ","Cancel");
+    let accepted=false;
+    apply.onclick=()=>{accepted=true;dialog.close();};
+    cancel.onclick=()=>dialog.close();
+    dialog.className="details-dialog";
+    dialog.append(title,summary,recovery,command,cancel,apply);
+    return new Promise(resolve=>{
+      dialog.addEventListener("close",()=>{
+        dialog.remove();
+        resolve(accepted&&state.admin&&state.connected&&state.ws===originalSocket);
+      },{once:true});
+      document.body.append(dialog);dialog.showModal();cancel.focus();
+    });
+  }
   const management=createStevoraManagement({call,supervisor,rest:coreREST,tr,refresh:loadData,currentLanguage:()=>locale,
-    report:notice, showResult:showTextModal,
+    report:notice, showResult:showTextModal, confirmNetwork,
     setLanguage:value=>{locale=value;sessionStorage.setItem("stevora.lang",value);}});
   function openCoreSettings(path,label){
     if(!["/config/dashboard","/config/backup","/config/voice-assistants/assistants","/profile/security"].includes(path))return;
