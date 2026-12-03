@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -224,9 +225,47 @@ func newUpdateHandler(core *url.URL) http.Handler {
 	})
 }
 
+// requestOrigin protects administrative POST requests against cross-origin calls.
+// A TLS-terminating reverse proxy may reach the gateway via HTTP; honor its
+// X-Forwarded-Proto only when its source IP is explicitly configured as trusted.
+// The proxy must preserve the public Host header. Never trust X-Forwarded-Host.
 func requestOrigin(r *http.Request) string {
+	scheme := "http"
 	if r.TLS != nil {
-		return "https://" + r.Host
+		scheme = "https"
+	} else if trustedUpdateProxy(r.RemoteAddr) {
+		switch strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))) {
+		case "http":
+			scheme = "http"
+		case "https":
+			scheme = "https"
+		}
 	}
-	return "http://" + r.Host
+	return scheme + "://" + r.Host
+}
+
+// STEVORA_TRUSTED_PROXIES contains IPs or CIDRs for the reverse proxy only.
+// The empty default intentionally ignores all forwarding headers.
+func trustedUpdateProxy(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	peer := net.ParseIP(host)
+	if peer == nil {
+		return false
+	}
+	for _, entry := range strings.Split(os.Getenv("STEVORA_TRUSTED_PROXIES"), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if ip := net.ParseIP(entry); ip != nil && ip.Equal(peer) {
+			return true
+		}
+		if _, cidr, err := net.ParseCIDR(entry); err == nil && cidr.Contains(peer) {
+			return true
+		}
+	}
+	return false
 }

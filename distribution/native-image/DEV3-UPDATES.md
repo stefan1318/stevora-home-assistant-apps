@@ -81,3 +81,44 @@ RAUC and rejects a signer outside the trusted keyring. Go tests simulate
 power loss, first boot of the new slot and fallback to the previous slot by
 reopening the persisted journal with different boot IDs. A power cut against
 a running guest or physical Pi remains VM/hardware acceptance.
+
+
+## Reverse proxy and Update Center Origin validation
+
+Update Center reads (GET) may work while administrative POST actions (Check now,
+approve install, upload) return `400 Invalid origin` if a public HTTPS proxy
+connects to the local STEVORA gateway using HTTP. The gateway deliberately
+requires the browser's `Origin` to equal the externally visible scheme and
+`Host`, and does not trust arbitrary forwarded headers.
+
+For a TLS-terminating reverse proxy:
+
+1. Forward the original client `Host` header unchanged, including any public
+   port, and overwrite `X-Forwarded-Proto` with the actual public protocol.
+   Nginx example (inside the HTTPS location that proxies to the gateway):
+
+   ```nginx
+   proxy_set_header Host $http_host;
+   proxy_set_header X-Forwarded-Proto $scheme;
+   ```
+
+2. On the STEVORA host, set `STEVORA_TRUSTED_PROXIES` in the persistent
+   `/mnt/data/stevora/gateway.env` environment file to **only the actual
+   source IP address or CIDR of that proxy** (example:
+   `STEVORA_TRUSTED_PROXIES=192.0.2.10/32`). A local proxy can use
+   `127.0.0.1` if the gateway really receives its connection over loopback.
+   Never use `0.0.0.0/0`; don't trust the router or arbitrary internet
+   clients. Restart `stevora-native-web.service` after editing.
+
+3. Test by opening Update Center through its public HTTPS URL and selecting
+   **Check now**. A 400 Invalid origin indicates the visible scheme/host still
+   does not match the trusted forwarded scheme and preserved Host. Inspect the
+   request's `Origin`, `Host`, `X-Forwarded-Proto` and gateway peer IP
+   locally, without logging or sharing bearer tokens.
+
+With no `STEVORA_TRUSTED_PROXIES` configured, the gateway ignores all
+forwarded protocol headers. Local HTTP and directly terminated HTTPS continue
+to be validated using the actual transport, and cross-origin requests still
+fail. Do not expose unauthenticated HTTP on the public internet as a workaround;
+use authenticated HTTPS and preserve administrator approvals, RAUC signature
+verification and rollback checks.
