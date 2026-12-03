@@ -39,16 +39,17 @@ def _prepare(hass, connection, msg, version=VERSION):
 
 
 def _catalog(hass, entry, user, language=None, *, experience=False):
+    panel = panel_for_user(hass, entry, user)
     scoped = project_manifest_for_user(
         build_manifest(hass, entry, adaptive=True, advanced_children=experience), user,
-        panel=panel_for_user(hass, entry, user),
+        panel=panel,
     )
     language = language or scoped["preferred_language"]
     manager = hass.data[DOMAIN]["_admin_managers"]
     overrides = manager.data.get("capability_overrides", {}).get(entry.entry_id, {})
     return build_catalog(localized_manifest(scoped, language), hass.states.get,
                          hass.services.has_service, overrides, language,
-                         configuration_revision=manager.data["revision"] if user.is_admin else None)
+                         configuration_revision=manager.data["revision"] if user.is_admin and panel is None else None)
 
 
 @websocket_api.websocket_command({
