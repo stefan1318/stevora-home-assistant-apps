@@ -3,13 +3,53 @@ on:
   push:
     tags: ['stevora-os-lab-v*']
   workflow_dispatch:
+    inputs:
+      validate_existing_lab_utm:
+        description: Run QEMU on the retained UTM image from LAB run 47063444733
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: publish-stevora-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  validate-existing-lab-utm:
+    if: github.event_name == 'workflow_dispatch' && inputs.validate_existing_lab_utm && github.ref_name == 'codex/unified-nextgen-os'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 46a9480f7a4720ce7aa77437ea87c8919e7e5826
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47063444733
+          name: UTM-ARM64-BUILD-ONLY
+          path: release
+      - name: Verify the retained image and run required QEMU smoke
+        env:
+          QEMU_BOOT_ATTEMPTS: 300
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 qemu-utils
+          disk=release/stevora-native-dev4-utm-arm64.qcow2
+          sha256sum "$disk.xz"
+          xz -dk "$disk.xz"
+          qemu-img check -f qcow2 "$disk"
+          bash distribution/native-image/scripts/qemu-smoke.sh "$disk" aarch64 boot-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-lab-utm-qemu-logs
+          path: boot-logs/
   version:
+    if: github.event_name != 'workflow_dispatch' || !inputs.validate_existing_lab_utm
     runs-on: ubuntu-24.04
     steps:
       - name: Verify administrator approval and selected version tag
