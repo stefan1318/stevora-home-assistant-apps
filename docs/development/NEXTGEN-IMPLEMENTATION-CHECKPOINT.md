@@ -63,3 +63,10 @@ These runs predate this code baseline. No result or publication is asserted for 
 
 - `custom_components/stevora/home_hub.py`, `hub_api.py`, and `distribution/native-image/web/app.js` implement, protect and consume activity recovery. Automated regression tests are in `tests/stevora/test_home_hub.py` and `test_hub_api.py`.
 - `.github/workflows/stevora-os-release.yml` and `distribution/native-image/scripts/lab-release-manifest.py` handle verified release metadata. Maintained synthetic regressions for missing targets, bad digests, bad URLs and non-LAB publication are in `distribution/native-image/tests/test_lab_release_manifest.py`.
+
+## Dispatched test release candidate
+
+- OS UTM ARM64 and Pi 4: [47063444733](https://github.com/stefan1318/stevora-home-assistant-apps/actions/runs/47063444733), tag `stevora-os-lab-v1.3.0`, source `46a9480f7a4720ce7aa77437ea87c8919e7e5826`.
+- Android debug [47063321560](https://github.com/stefan1318/Ha_android/actions/runs/47063321560) and signed/Firebase [47063327401](https://github.com/stefan1318/Ha_android/actions/runs/47063327401), source `76e5c9182168b613330dbf6e5f83ded18a80c683`.
+- iOS unsigned IPA [47063653493](https://github.com/stefan1318/stevora-ios-private/actions/runs/47063653493), source `18ca4cb0268f5b4cc627c62860e25862fa973a6e`, using the dedicated iOS Mac runner after GitHub declined to assign the hosted runner for billing.
+- The dispatch establishes no publication or owner acceptance. This checkpoint-only update follows the pinned sources above.
