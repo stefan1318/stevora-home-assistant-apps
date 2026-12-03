@@ -5,6 +5,8 @@ Scope: STEVORA OS + STEVORA Universal Integration/Home Panel + Android + iOS
 Owner: STEVORA Ecosystem
 Implementation principle: **capability-driven UI, not brand/model-driven UI**.
 
+**Policy clarification (2026-12-04):** The ban on backlight controls is removed, but a backlight is a **nested capability of its parent physical device**, never a separate home/device tile if its parent is known. HA may expose it as a separate entity. Resolve parent via trustworthy entity/device registry relations or persisted explicit admin mappings, not name heuristics. Render controls inside the parent's device detail sheet. Unknown association appears in Device & Room Manager diagnostics for manual linking. Genuinely standalone physical lamps remain normal devices. Runtime implementation still requires audit and tests.
+
 ## Objective
 Across every installation, discover the actual Home Assistant devices, entities and supported operations and show only appropriate pages, tiles, status and controls. Never display empty specialist modules in homes lacking relevant equipment. Never suppress supported device capabilities merely because a dedicated tile has not yet been implemented. Features must reflect *actual* exposure by each Home Assistant integration, not inferred marketing specifications.
 
@@ -31,7 +33,7 @@ Across every installation, discover the actual Home Assistant devices, entities 
 - Water valves, meters and leak protection: valve status, flow, consumption, leak alarms, automated water shutoff integration, manual confirmation and priority alarm.
 - Alarms, safety sensors: arm/disarm only through supported services and permissions, sirens, motion, smoke/CO/leak detection, open door/window, tamper, battery and connectivity.
 - Cameras: streams, snapshots, motion/events, supported recordings with proper authentication and privacy policies.
-- Lighting: on/off, brightness, color, color temperature, effects where supported; preserve STEVORA-specific rule that existing light backlights are not exposed as controllable UI.
+- Lighting and backlights: discover all permitted HA light/switch entities. Backlight entities identified as parts of another physical device MUST be grouped beneath that parent device as sub-capabilities (including on/off, brightness, color, color temperature or effects when supported); never show an extra home card. Do not silently hide or force them always-on. Preserve diagnostics for unlinked/ambiguous entities and admin grouping; do not infer physical relation by similar names alone.
 - Other Home Assistant domains (covers, locks, fans, sensors, media, vacuums, etc.): usable generic renderer plus progressively enhanced specialist renderers.
 - Related features (e.g. heat pump + PV solar optimization) activate only when each input/control is available; disabled/read-only explanations when partially supported. Never issue unsafe automations by default.
 
@@ -74,7 +76,7 @@ Synchronize Android (stefan1318/Ha_android) and iOS (stefan1318/HA_iOS). Discove
 Irrigation, smart power, water/leak response, security, cameras, contact sensors and remaining HA device types. Energy optimization only when relevant telemetry & safe actions are verified, default opt-in.
 
 ### Phase 5 — Quality gates and rollout
-Unit, contract and E2E tests across OS + apps; independent HA test server before home deployment; regression against existing room/device counts, Home Panel v7.1.1, BG/EN, existing lighting/backlight policy and access rights. Feature flag & rollback; no production/main merges without explicit approval.
+Unit, contract and E2E tests across OS + apps; independent HA test server before home deployment; regression against existing room/device counts, Home Panel v7.1.1, BG/EN, parent-device backlight mapping/subcontrol rendering, no duplicate cards, orphan diagnostics, capability-driven actions and access rights. Feature flag & rollback; no production/main merges without explicit approval.
 
 ## Required scenario tests
 - Empty house, one ordinary AC, heat pump with/without DHW, multiple floor-heating zones with fan coils.
