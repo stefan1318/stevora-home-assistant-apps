@@ -22,7 +22,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
   const dialogs = new Set();
   let hostOperation = false;
   function closeAll(){for(const d of dialogs) d.close();}
-  function editor(title,fields,save,submitLabel=l("Запази","Save")) {
+  function editor(title,fields,save,submitLabel=l("Запази","Save"),decorate) {
     const d=document.createElement("dialog"),form=document.createElement("form");
     const h=document.createElement("h2"),error=document.createElement("p");
     d.className="details-dialog flow-dialog";h.textContent=title;error.setAttribute("role","alert");
@@ -47,9 +47,10 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       else input.type=spec.type||"text";
       for (const k of ["min","max","step","required","maxLength","autocomplete","pattern","accept"]) if (spec[k]!==undefined) input[k]=spec[k];
       if(input.type==="checkbox") input.checked=Boolean(spec.value);else input.value=spec.value??"";
-      label.append(input);form.append(label);
+      input.name=spec.key;label.append(input);form.append(label);
       readers.push(data=>{data[spec.key]=input.type==="file"?input.files[0]:input.type==="checkbox"?input.checked:input.type==="number"?input.valueAsNumber:input.value;});
     }
+    decorate?.(form);
     const submit=document.createElement("button"),cancel=document.createElement("button");
     submit.textContent=submitLabel;cancel.textContent=l("Затвори","Close");cancel.type="button";cancel.onclick=()=>d.close();
     form.append(error,submit,cancel);d.append(h,form);dialogs.add(d);
@@ -220,7 +221,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
     editor(l("Настройки на дома","Home settings"),specs,async v=>{
       const changed=Object.fromEntries(specs.filter(s=>String(s.value??"")!==String(v[s.key])).map(s=>[s.key,v[s.key]===""?null:v[s.key]]));
       if(Object.keys(changed).length)await call({type:"config/core/update",...changed});await refresh();
-    });
+    },undefined,form=>addHomeLocationMap(form,form.elements.latitude,form.elements.longitude,l));
   }
   async function network(){
     const {interfaces}=await supervisor("/network/info");
