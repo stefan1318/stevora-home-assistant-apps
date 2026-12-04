@@ -65,6 +65,36 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(catalog["capabilities"][0]["availability"], "missing")
         self.assertTrue(catalog["capabilities"][0]["read_only"])
 
+    def test_classifies_known_domains_after_specific_registry_and_live_evidence(self):
+        items = [
+            entity("switch.light_relay", "relay", "device", ("toggle",)),
+            entity("sensor.consumption", "meter", "device", device_class="power"),
+            entity("binary_sensor.window", "window", "device"),
+            entity("sensor.signal", "signal", "device"),
+            entity("future.thing", "future", "device"),
+        ]
+        states = {
+            "switch.light_relay": state("switch.light_relay"),
+            "sensor.consumption": state("sensor.consumption", device_class="temperature"),
+            "binary_sensor.window": state("binary_sensor.window", device_class="window"),
+        }
+        catalog = self.build(items, states, control=["switch.light_relay"])
+        self.assertEqual(len(catalog["devices"]), 1)
+        self.assertEqual(
+            {item["entity_id"]: (item["classification"]["category"], item["classification"]["source"])
+             for item in catalog["capabilities"]},
+            {
+                "switch.light_relay": ("switches", "ha_domain"),
+                "sensor.consumption": ("energy", "ha_device_class"),
+                "binary_sensor.window": ("security", "ha_device_class"),
+                "sensor.signal": ("sensors", "ha_domain"),
+                "future.thing": ("general", "fallback"),
+            },
+        )
+        relay = catalog["capabilities"][0]
+        self.assertEqual({action["service"] for action in relay["actions"]},
+                         {"switch.turn_on", "switch.turn_off"})
+
     def test_offline_reconnect_and_renamed_entity_keep_stable_identity(self):
         original = entity("climate.old", "stable-id", "unit", ("temperature", "hvac_mode"))
         renamed = entity("climate.new", "stable-id", "unit", ("temperature", "hvac_mode"))
