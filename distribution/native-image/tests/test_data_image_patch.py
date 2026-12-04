@@ -53,7 +53,7 @@ class TestDataImagePatch(unittest.TestCase):
             self.assertIn(f'.core = "{MODULE.CORE_VERSION}"', makefile.read_text())
             self.assertNotIn(MODULE.LANDING_PAGE, makefile.read_text())
             patched = script.read_text()
-            self.assertIn('truncate --size="4096M"', patched)
+            self.assertIn('truncate --size="12288M"', patched)
             self.assertIn('version: .core, port: 8123, ssl: false', patched)
             subprocess.run(["bash", "-n", str(script)], check=True)
 

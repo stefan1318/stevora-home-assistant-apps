@@ -72,7 +72,9 @@ def patch(path: Path, makefile: Path | None = None) -> None:
             '# Deploy only landing page for "core" by setting version to "landingpage"',
             '# Deploy the pinned Core in the image so port 80 is reserved for STEVORA.',
         )
-        patched = patched.replace(DATA_CAPACITY, DATA_CAPACITY.replace("1280M", "4096M"))
+        # Docker needs room for both compressed layers and extracted snapshots.
+        # The upstream recipe shrinks the sparse filesystem after the import.
+        patched = patched.replace(DATA_CAPACITY, DATA_CAPACITY.replace("1280M", "12288M"))
         makefile.write_text(recipe, encoding="utf-8")
     path.write_text(patched, encoding="utf-8")
 
