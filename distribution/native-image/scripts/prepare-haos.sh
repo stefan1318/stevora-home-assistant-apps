@@ -117,7 +117,7 @@ printf '\nenable stevora-native-web.service\n' >> "$PRESET"
 # First boot includes the STEVORA Core adapter and Home Hub. The legacy panel
 # is disabled by the adapter's import config flow. This hook runs during
 # HAOS data-image creation, *not* on a running HA installation.
-python3 "$SELF_DIR/scripts/patch-data-partition.py" "$DATA_SCRIPT"
+python3 "$SELF_DIR/scripts/patch-data-partition.py" "$DATA_SCRIPT" "$(dirname "$DATA_SCRIPT")/hassio.mk"
 
 cat > "$PUBLIC_DIR/build.json" <<'STEVORA_NATIVE_META'
 {
