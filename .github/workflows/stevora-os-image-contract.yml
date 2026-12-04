@@ -48,10 +48,11 @@ jobs:
         run: |
           node --check distribution/native-image/web/app.js
           node --test distribution/native-image/tests/adaptive_renderer.test.cjs
-      - name: Exercise adaptive controls at mobile viewport width
+      - name: Exercise adaptive controls and native sign-in without HA frontend routes
         run: |
           python -m pip install playwright==1.56.0
           python distribution/native-image/tests/browser_adaptive_renderer.py
+          python distribution/native-image/tests/browser_onboarding.py
       - name: Explicitly prevent fake release artifact
         run: |
           python - <<'PY'
