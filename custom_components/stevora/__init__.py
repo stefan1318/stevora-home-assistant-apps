@@ -13,6 +13,7 @@ from .adaptive_api import register as register_adaptive_commands
 from .permissions import project_manifest_for_user
 from .panel_generator import generate_panel
 from .localization import localized_manifest
+from .native_profile import register as register_native_profile
 from .modules import panel_requested, home_hub_requested
 from .home_hub import HomeHub
 from .hub_api import register as register_hub_commands
@@ -149,6 +150,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     websocket_api.async_register_command(hass, websocket_people)
     websocket_api.async_register_command(hass, subscribe_manifest)
     register_admin_commands(hass)
+    register_native_profile(hass)
     register_adaptive_commands(hass)
     register_hub_commands(hass)
     register_wall_panels(hass)

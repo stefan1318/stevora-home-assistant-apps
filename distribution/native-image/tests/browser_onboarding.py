@@ -2,6 +2,7 @@
 from pathlib import Path
 from shutil import which
 import json
+import os
 from playwright.sync_api import sync_playwright, expect
 root=Path('distribution/native-image/web')
 with sync_playwright() as pw:
@@ -10,6 +11,8 @@ with sync_playwright() as pw:
  page=ctx.new_page()
  done=set()
  events=[]
+ blocked=[]
+ logins=[]
  transport={}
  apps={'fail':False,'installed':[{'name':'Terminal','slug':'test_terminal','state':'started','ingress':True}]}
  device={"entity_id":"light.test","name":"Desk lamp","area_id":"desk","available_controls":["brightness","toggle"],"controls":["brightness"]}
@@ -27,6 +30,20 @@ with sync_playwright() as pw:
     done.add('user');return reply({'auth_code':'test-code'})
    assert req.headers.get('authorization')=='Bearer mock-access'
    done.add(key);return reply({})
+  if path.startswith(('/frontend_latest/','/frontend_es5/','/config/','/profile/','/auth/authorize')):
+   blocked.append(path)
+   return reply({},404)
+  if path=='/auth/login_flow':
+   return reply({'type':'form','flow_id':'login','data_schema':[{'name':'username'},{'name':'password'}]})
+  if path=='/auth/login_flow/login':
+   values=req.post_data_json
+   logins.append(values)
+   assert values['client_id']=='http://stevora.test/'
+   if 'password' in values:
+    return reply({'type':'form','flow_id':'login','data_schema':[{'name':'code'}]})
+   if values['code']!='001234':
+    return reply({'type':'form','flow_id':'login','data_schema':[{'name':'code'}],'errors':{'base':'invalid_code'}})
+   return reply({'type':'create_entry','result':'test-sign-in'})
   if path=='/auth/token': return reply(dict(access_token='mock-access',refresh_token='mock-refresh',expires_in=1800))
   if path=='/auth/providers':return reply([])
   if path.startswith('/api/hassio_ingress/'):
@@ -58,9 +75,24 @@ with sync_playwright() as pw:
     vals[typ]={
      '/addons':{'addons':apps['installed']},
      '/store':{'addons':[]},
+     '/backups':{'backups':[{'name':'Lab archive','slug':'abc12345','type':'full'}]},
+     '/backups/abc12345/restore/full':{'job_id':'test-restore'},
      '/addons/test_terminal/info':{'name':'Terminal','options':{'port':22}},
      '/addons/test_terminal/options/validate':{'valid':m.get('data')=={'port':2222}},
     }.get(endpoint,{})
+   if typ=='auth/current_user':
+    vals[typ]['mfa_modules']=[{'id':'totp','name':'Authenticator app','enabled':False}]
+   if typ=='auth/setup_mfa':
+    vals[typ]=({'type':'form','flow_id':'totp-test','description_placeholders':{'code':'TESTSETUPKEY'},
+                'data_schema':[{'name':'code'}]} if 'mfa_module_id' in m else {'type':'create_entry'})
+   if typ=='config/auth/create':
+    vals[typ]={'user':{'id':'new-person','name':m['name']}}
+   if typ=='conversation/agent/list':
+    vals[typ]={'agents':[{'id':'homeassistant','name':'Home conversation'}]}
+   if typ=='assist_pipeline/pipeline/list':
+    vals[typ]={'pipelines':[]}
+   if typ=='assist_pipeline/pipeline/create':
+    vals[typ]={'id':'test-pipeline'}
    sock.send(json.dumps(dict(id=m['id'],type='result',success=True,result=vals.get(typ,[]))))
   sock.on_message(msg)
  page.route_web_socket('**/api/websocket',ws)
@@ -105,6 +137,40 @@ with sync_playwright() as pw:
  device['name']='Renamed from mobile'
  transport['socket'].send(json.dumps({'type':'event','id':transport['subscription'],'event':{'manifest_changed':True}}))
  expect(page.get_by_text('Renamed from mobile',exact=True)).to_be_visible()
+ page.locator('[data-view="backups"]').click()
+ page.get_by_role('button',name='Restore local backup').click()
+ page.get_by_label('Backup key (if required)').fill('test-backup-key')
+ page.once('dialog',lambda dialog:dialog.dismiss())
+ page.get_by_role('button',name='Restore',exact=True).click()
+ assert not any(m.get('endpoint')=='/backups/abc12345/restore/full' for m in events)
+ page.once('dialog',lambda dialog:dialog.accept())
+ page.get_by_role('button',name='Restore',exact=True).click()
+ expect(page.get_by_text('Restore was requested.',exact=False)).to_be_visible()
+ assert any(m.get('endpoint')=='/backups/abc12345/restore/full' and
+            m.get('data')=={'background':True,'location':None,'password':'test-backup-key'} for m in events)
+ page.locator('[data-view="users"]').click()
+ page.get_by_role('button',name='Two-factor authentication').click()
+ page.get_by_role('button',name='Continue',exact=True).click()
+ page.get_by_label('TESTSETUPKEY',exact=False).fill('001234')
+ page.get_by_role('button',name='Save',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ assert any(m.get('type')=='auth/setup_mfa' and m.get('user_input')=={'code':'001234'} for m in events)
+ page.get_by_role('button',name='New account').click()
+ page.get_by_label('Name',exact=True).fill('Test member')
+ page.once('dialog',lambda dialog:dialog.accept())
+ page.get_by_role('button',name='Create',exact=True).click()
+ page.get_by_label('Username').fill('test-member')
+ page.get_by_label('Password',exact=True).fill('test-member-password')
+ page.get_by_role('button',name='Save',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ assert any(m.get('type')=='config/auth_provider/homeassistant/create' and m.get('user_id')=='new-person' for m in events)
+ page.locator('[data-view="assist"]').click()
+ page.get_by_role('button',name='Voice pipelines').click()
+ page.get_by_role('button',name='Edit',exact=True).click()
+ page.get_by_label('Name',exact=True).fill('Test pipeline')
+ page.get_by_role('button',name='Save',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ assert any(m.get('type')=='assist_pipeline/pipeline/create' and m.get('name')=='Test pipeline' for m in events)
  page.locator('[data-view="users"]').click()
  page.get_by_role('button',name='Generate long-lived access token').click()
  page.get_by_label('Application name').fill('Device test')
@@ -153,5 +219,23 @@ with sync_playwright() as pw:
  expect(page.get_by_role('button',name='Sign in to STEVORA')).to_be_visible(timeout=12000)
  page.get_by_role('button',name='Change language').click()
  expect(page.get_by_role('button',name='Вход в STEVORA')).to_be_visible()
- print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and recovery, ingress, existing-home login BG/EN')
+ page.get_by_role('button',name='Change language').click()
+ page.get_by_role('button',name='Sign in to STEVORA').click()
+ if output:=os.environ.get('STEVORA_PLAN_A_VISUAL'):
+  path=Path(output)
+  path.mkdir(parents=True,exist_ok=True)
+  page.screenshot(path=str(path/'native-login.png'))
+ page.get_by_label('Username').fill('owner')
+ page.get_by_label('Password',exact=True).fill('test-login-password')
+ page.get_by_role('button',name='Sign in',exact=True).click()
+ page.get_by_label('Verification code').fill('000000')
+ page.get_by_role('button',name='Sign in',exact=True).click()
+ expect(page.get_by_role('alert')).to_contain_text('Sign-in was not confirmed')
+ page.get_by_label('Verification code').fill('001234')
+ page.get_by_role('button',name='Sign in',exact=True).click()
+ expect(page.locator('body')).not_to_have_class('setup-mode')
+ assert [m.get('code') for m in logins]==[None,'000000','001234']
+ assert not blocked,blocked
+ assert 'test-login-password' not in page.evaluate('JSON.stringify(sessionStorage)+JSON.stringify(localStorage)')
+ print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and ingress, native login BG/EN with MFA, local restore request, TOTP enrollment, account creation and pipeline creation')
  browser.close()

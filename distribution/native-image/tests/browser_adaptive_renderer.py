@@ -357,7 +357,7 @@ with sync_playwright() as pw:
     memory_page.locator("dialog[open]").evaluate_all("(dialogs) => dialogs.forEach(dialog => dialog.close())")
     memory_page.evaluate("backupTest.open()")
     create_backup = memory_page.get_by_role("button", name="Create full backup")
-    expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()
+    expect(memory_page.get_by_role("button", name="Restore local backup")).to_be_visible()
     memory_page.once("dialog", lambda dialog: dialog.accept())
     create_backup.click()
     expect(create_backup).to_be_disabled()
@@ -367,7 +367,7 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_role("status")).to_contain_text("Backup created")
     expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
     expect(memory_page.get_by_text("Full · 1 MiB · Local backup folder, Test share")).to_be_visible()
-    expect(memory_page.get_by_role("button", name="Backups and restore")).to_be_visible()
+    expect(memory_page.get_by_role("button", name="Restore local backup")).to_be_visible()
     if target := os.environ.get("STEVORA_VISUAL_OUTPUT"):
         output = Path(target)
         output.mkdir(parents=True, exist_ok=True)

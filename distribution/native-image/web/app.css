@@ -18,11 +18,6 @@
 
 .device-card[data-detail]{cursor:pointer;position:relative}
 .device-open{font:inherit;font-size:.78rem;margin:.25rem 0}
-.settings-frame{width:min(96vw,90rem);max-width:96vw;height:90vh;max-height:95vh}
-.settings-frame header{display:flex;align-items:center;gap:1rem;margin:.5rem}
-.settings-frame header strong{flex:1}
-.settings-frame a{color:var(--accent,#79e1de)}
-.settings-frame iframe{width:100%;height:calc(100% - 4rem);border:0;background:#101a24}
 .flow-dialog section form{display:flex;align-items:end;gap:.6rem;margin:.6rem 0}
 .flow-dialog dd{overflow-wrap:anywhere;margin-bottom:.5rem}
 

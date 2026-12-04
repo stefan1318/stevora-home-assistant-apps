@@ -12,7 +12,7 @@ import (
 )
 
 func TestCoreRouteAllowlist(t *testing.T){
- allow:=[]string{"/auth/authorize","/auth/token","/api/websocket","/api/states","/frontend_latest/a.js","/onboarding.html","/stevora","/stevora_static/stevora-panel.js"}
+ allow:=[]string{"/auth/authorize","/auth/token","/auth/login_flow","/auth/login_flow/example","/api/websocket","/api/states","/frontend_latest/a.js","/onboarding.html","/stevora","/stevora_static/stevora-panel.js"}
  for _,route:=range allow{if !isCorePath(route){t.Errorf("%s must proxy to HA Core",route)}}
  deny:=[]string{"/","/app.js","/stevora-192.png","/etc/passwd","/api-root","/supervisor"}
  for _,route:=range deny{if isCorePath(route){t.Errorf("%s must not proxy",route)}}
@@ -55,4 +55,16 @@ func TestLocalTLSCertificate(t *testing.T){
  if info.Mode().Perm()!=0600{t.Fatalf("private key permissions %o",info.Mode().Perm())}
  cert2,key2,err:=ensureCertificate(dir);if err!=nil{t.Fatal(err)}
  if cert!=cert2 || key!=key2{t.Fatal("cert path changed unexpectedly")}
+}
+
+func TestExplicitRecoveryRoute(t *testing.T) {
+ core,err:=url.Parse("http://127.0.0.1:8123")
+ if err!=nil {
+  t.Fatal(err)
+ }
+ w:=httptest.NewRecorder()
+ newRouter(t.TempDir(),core).ServeHTTP(w,httptest.NewRequest(http.MethodGet,"https://stevora.local/recovery",nil))
+ if w.Code!=http.StatusTemporaryRedirect || w.Header().Get("Location")!="/config/dashboard" {
+  t.Fatalf("unexpected recovery response: %d %q",w.Code,w.Header().Get("Location"))
+ }
 }

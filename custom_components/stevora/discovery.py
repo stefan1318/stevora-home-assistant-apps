@@ -9,7 +9,7 @@ from homeassistant.helpers import area_registry, device_registry, entity_registr
 from .const import SCHEMA_VERSION, CONF_LANGUAGE, DEFAULT_LANGUAGE
 from .modules import describe_modules, panel_requested
 from .device_customization import permitted_controls, is_backlight_entity, is_registered_backlight
-from .device_capabilities import available_controls, display_category
+from .device_capabilities import available_controls, controls_for_domain, display_category
 
 SUPPORTED_DOMAINS = {
     "climate": "climate", "light": "lighting", "switch": "switches",
@@ -154,7 +154,8 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
         category = display_category(entity.entity_id, profile.get("display_category", "auto"))
         if not advanced_backlight and (not adaptive or domain in SUPPORTED_DOMAINS):
             domain_mappings.setdefault(category, []).append(entity.entity_id)
-        capabilities = ["toggle"] if advanced_backlight else available_controls(entity.entity_id, live, original_name)
+        capabilities = (controls_for_domain(domain, live) if advanced_backlight
+                        else available_controls(entity.entity_id, live, original_name))
         names = (profile.get("name"), entity_aliases.get(entity.entity_id),
                  entity.name, entity.original_name, getattr(live, "name", None))
         display_name = next((name for name in names if name and name != entity.entity_id), entity.entity_id)

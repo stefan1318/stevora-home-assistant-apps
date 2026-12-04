@@ -170,6 +170,27 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(self.build([light], states, ["light.backlight"])["capabilities"], [])
         self.assertEqual(len(self.build([{**relay, "area_id": "different"}, light], states)["capabilities"]), 1)
 
+    def test_backlight_color_temperature_and_rgb_stay_scoped(self):
+        relay = entity("switch.relay", "parent", "fixture")
+        light = entity("light.backlight", "child", "fixture",
+                       controls=("toggle", "brightness", "color", "color_temp", "effect"),
+                       advanced_child="backlight", entity_category="config")
+        states = {"light.backlight": state("light.backlight", min_color_temp_kelvin=2200,
+                                            max_color_temp_kelvin=5000, effect_list=["night"])}
+        catalog = self.build([relay, light], states, ["light.backlight"])
+        child = next(item for item in catalog["capabilities"] if item.get("advanced_child"))
+        actions = {action["id"]: action for action in child["actions"]}
+        self.assertEqual(set(actions), {"turn_on", "turn_off", "brightness", "color", "color_temp", "effect"})
+        self.assertTrue(all(action["confirmation_required"] for action in actions.values()))
+        rgb = actions["color"]["parameters"]
+        self.assertTrue(self.catalog.valid_parameters({"rgb_color": [255, 0, 128]}, rgb))
+        self.assertFalse(self.catalog.valid_parameters({"rgb_color": [256, 0, 0]}, rgb))
+        self.assertFalse(self.catalog.valid_parameters({"rgb_color": [True, 0, 0]}, rgb))
+        kelvin = actions["color_temp"]["parameters"]
+        self.assertFalse(self.catalog.valid_parameters({"color_temp_kelvin": 5001}, kelvin))
+        scoped = self.build([relay, light], states)
+        self.assertFalse(next(item for item in scoped["capabilities"] if item.get("advanced_child"))["actions"])
+
     def test_backlight_without_entity_category_still_requires_a_primary_device(self):
         climate = entity("climate.heat_pump", "climate", "fixture")
         light = entity("light.backlight", "child", "fixture", controls=("toggle",),
