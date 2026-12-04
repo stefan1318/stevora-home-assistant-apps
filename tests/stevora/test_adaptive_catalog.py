@@ -170,6 +170,28 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(self.build([light], states, ["light.backlight"])["capabilities"], [])
         self.assertEqual(len(self.build([{**relay, "area_id": "different"}, light], states)["capabilities"]), 1)
 
+    def test_backlight_without_entity_category_still_requires_a_primary_device(self):
+        climate = entity("climate.heat_pump", "climate", "fixture")
+        light = entity("light.backlight", "child", "fixture", controls=("toggle",),
+                       advanced_child="backlight")
+        second = entity("switch.backlight", "indicator", "fixture", controls=("toggle",),
+                        advanced_child="backlight")
+        states = {light["entity_id"]: state(light["entity_id"], "unavailable")}
+
+        for children in ([light], [light, second]):
+            with self.subTest(children=len(children)):
+                catalog = self.build(children, states, [light["entity_id"]])
+                self.assertEqual(catalog["devices"], [])
+                self.assertEqual(catalog["capabilities"], [])
+
+        catalog = self.build([climate, light], states, [light["entity_id"]])
+        self.assertEqual(len(catalog["devices"]), 1)
+        self.assertEqual(catalog["devices"][0]["capability_ids"],
+                         ["registry:climate", "registry:child"])
+        child = catalog["capabilities"][1]
+        self.assertEqual(child["availability"], "unavailable")
+        self.assertEqual(child["actions"], [])
+
     def test_device_manager_category_takes_precedence_without_changing_service_domain(self):
         lamp = entity("switch.lamp", "lamp", "relay", ("toggle",),
                       profile_category="lighting", icon="mdi:led-strip")
