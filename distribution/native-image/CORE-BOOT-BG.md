@@ -13,6 +13,13 @@ Supervisor стартира Core с host networking и монтира дирек
 `not_promoted` след пет минути и се рестартира с `stable`. Конфликтът
 на порт 80 зависи от състоянието на listeners при рестарта.
 
+Изолираният UTM тест на PR #56 показа и предшестващ конфликт: временната
+HA landing page се опитва да слуша на TCP 80, а Supervisor 2026.12.0
+резервира Core порт 80 по подразбиране. Пълният Core 2026.12.0 вече се
+зарежда в data image по време на build. Supervisor чете версията и
+резервирания порт 8123 от `/mnt/data/supervisor/homeassistant.json` още
+преди стартиране на Core. Готовият образ е по-голям заради Core layers.
+
 Новият образ записва версия 1 на HTTP store при сглобяване на чистия
 data image. Core мигрира този формат в `stable` с празен `pending`.
 Този формат се поддържа от HA Core 2026.8–2026.12. Gateway се свързва с Core
