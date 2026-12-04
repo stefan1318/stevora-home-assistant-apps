@@ -105,7 +105,7 @@
     for(const pending of state.pending.values())pending.reject(new Error("Session ended"));
     state.pending.clear();
     state.people=[];state.presenceError=false;mapVisible=false;state.agent=null;state.entities=[];state.areas=[];state.registry=[];state.deviceRegistry=[];state.stevoraManifest=null;
-    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.updateFetchedAt=null;state.backupError="";state.backupJob=null;state.configEntries=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
+    state.readableAutomations=[];state.updateInfo=null;state.updateError="";state.updateFetchedAt=null;state.backupError="";state.backupJob=null;state.configEntries=[];state.integrationFlows=[];state.apps=[];state.store=[];state.appErrors={};state.backups=[];state.system={};
     state.adaptiveCatalog=null;state.adaptiveStates.clear();state.adaptiveSubscription=null;
     state.memoryHealth=null;state.memoryData=null;
     if(state.view==="memory")state.view="home";
@@ -418,14 +418,15 @@
   }
   async function tryCall(payload,def) {try{return await call(payload)}catch{return def}}
   async function coreREST(path,method="GET",body=null){
+    const multipart=body instanceof FormData;
     if(!state.token || !path.startsWith("/api/"))throw new Error("Core auth required");
     const response=await fetch(path,{
       method,headers:{
         "Authorization":"Bearer "+state.token,
         ...(path.startsWith("/api/config/config_entries/")?{"HA-Frontend-Base":location.origin}:{}),
-        ...(body!==null?{"Content-Type":"application/json"}:{})
+        ...(body!==null&&!multipart?{"Content-Type":"application/json"}:{})
       },
-      body:body!==null?JSON.stringify(body):undefined,
+      body:multipart?body:body!==null?JSON.stringify(body):undefined,
       cache:"no-store",
     });
     if(!response.ok)throw new Error("Core "+method+" "+path+" failed ("+response.status+")");
@@ -514,6 +515,7 @@
     if(view==="memory"&&state.memoryHealth)await loadMemory();
     if(view==="integrations"){
       state.configEntries=await tryCall({type:"config_entries/get"},[]);
+      state.integrationFlows=await tryCall({type:"config_entries/flow/progress"},[]);
       state.handlers=await coreREST("/api/config/config_entries/flow_handlers?type=integration").catch(()=>[]);
     }
     if(view==="apps"){
@@ -917,7 +919,10 @@
     if(!state.admin)return hdr(t("integrations"))+empty(t("notAdmin"));
     const entries=Array.isArray(state.configEntries)?state.configEntries:[];
     return hdr(t("integrations"),t("integrationsNote"))+'<div class="metrics">'+stat(t("installed"),entries.length)+'</div><div class="filters"><input data-search type="search" aria-label="'+esc(tr("Търсене","Search"))+'" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+
-    (entries.filter(e=>matches(e.title+" "+e.domain)).map(e=>'<article class="device-card"><strong>'+esc(e.title||e.domain)+'</strong><small>'+esc(e.domain||"")+'</small><p>'+esc(e.state||"")+'</p><div class="actions"><button data-entry="'+esc(e.entry_id)+'" data-entry-action="details">'+esc(t("details"))+'</button>'+(e.supports_options?'<button data-options="'+esc(e.entry_id)+'">'+esc(tr("Настройки","Configure"))+'</button>':'')+'</div></article>').join("")||empty())+'</div>'+
+    (entries.filter(e=>matches(e.title+" "+e.domain)).map(e=>'<article class="device-card"><strong>'+esc(e.title||e.domain)+'</strong><small>'+esc(e.domain||"")+'</small><p>'+esc(e.state||"")+'</p><div class="actions"><button data-entry="'+esc(e.entry_id)+'" data-entry-action="details">'+esc(t("details"))+'</button>'+(e.supports_reconfigure?'<button data-reconfigure="'+esc(e.entry_id)+'">'+esc(tr("Преконфигурирай","Reconfigure"))+'</button>':'')+(e.supports_options?'<button data-options="'+esc(e.entry_id)+'">'+esc(tr("Настройки","Configure"))+'</button>':'')+'</div></article>').join("")||empty())+'</div>'+
+    (state.integrationFlows?.length?'<section class="panel"><h2>'+esc(tr("Изчакващи настройки","Pending setup"))+'</h2>'+
+      state.integrationFlows.map(flow=>'<button data-resume-flow="'+esc(flow.flow_id)+'">'+
+        esc([flow.handler,flow.context?.source,flow.context?.title_placeholders?.name].filter(Boolean).join(" · "))+'</button>').join("")+'</section>':"")+
     '<section class="panel"><h2>'+esc(t("install"))+' '+esc(t("integrations"))+'</h2><form data-form="add-integration"><input name="domain" list="integration-domains" required pattern="[a-z0-9_]+" maxlength="64" placeholder="Tuya, MQTT…"><datalist id="integration-domains">'+(state.handlers||[]).map(id=>'<option value="'+esc(id)+'"></option>').join("")+'</datalist><button type="submit">'+esc(t("install"))+'</button></form><div id="flow-output"></div></section>';
   }
   function appsView(){
@@ -1086,12 +1091,16 @@
       job?.status==="submitted"?tr("Заявката е приета. Провери списъка с архиви.","Request accepted. Check the backup list."):
       job?.status==="failed"?tr("Създаването на архив не успя.","Backup creation failed."):"";
     return hdr(t("backups"),t("managed"))+
-    '<div class="actions">'+managementButton("restore","Възстанови от локален архив","Restore local backup")+'</div>'+
+    '<div class="actions">'+managementButton("restore","Възстанови от локален архив","Restore local backup")+
+    managementButton("importBackup","Внеси архив","Import backup")+
+    managementButton("backupSchedule","График","Schedule")+'</div>'+
     '<p role="status">'+esc(jobLabel)+'</p>'+
     (last?'<p>'+esc(tr("Последен видим архив: ","Latest listed backup: ")+updateDate(last.date))+'</p>':"")+
     (state.backupError?'<p role="alert">'+esc(state.backupError)+'</p><button data-backup-retry>'+esc(t("tryAgain"))+'</button>':"")+
     '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button type="button" data-safe-action="backup-full" '+(!state.connected||job?.status==="running"?'disabled':'')+'>'+esc(t("backupCreate"))+'</button></div>'+
-    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(backupMetadata(a))+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
+    '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(backupMetadata(a))+'</p><small>'+esc(a.slug||"")+'</small>'+
+      (/^[a-f0-9]{8}$/.test(a.slug)&&(a.locations||[a.location??null]).some(x=>x===null||x===".local")?
+        '<button data-export-backup="'+esc(a.slug)+'">'+esc(tr("Изтегли","Download"))+'</button>':"")+'</article>' ).join("")||empty())+'</div></section>';
   }
   function usersView(){
     const actions=managementButton("profile","Моят профил","My profile")+managementButton("password","Смяна на парола","Change password")+
@@ -1608,12 +1617,13 @@
     });
   }
   const management=createStevoraManagement({call,supervisor,rest:coreREST,tr,refresh:loadData,currentLanguage:()=>locale,
-    report:notice, showResult:showTextModal, confirmNetwork,
+    report:notice, showResult:showTextModal, confirmNetwork, refreshBackups:async()=>{await loadAdmin("backups");renderContent();},
     setLanguage:value=>{locale=value;sessionStorage.setItem("stevora.lang",value);}});
-  async function openFlow(handler,options=false){
+  async function openFlow(handler,{options=false,entryId,flowId}={}){
     if(!state.admin)throw new Error(t("notAdmin"));
     const base="/api/config/config_entries/"+(options?"options/flow":"flow");
-    const initial=await coreREST(base,"POST",{handler});
+    const initial=flowId?await coreREST(base+"/"+encodeURIComponent(flowId)):
+      await coreREST(base,"POST",{handler,...(entryId?{entry_id:entryId}:{})});
     await stevoraFlow({base,initial,title:options?t("details"):handler,request:coreREST,translate:tr,
       finished:async result=>{
         notice(result.type==="abort"?String(result.reason):t("save"),result.type==="abort");
@@ -1661,21 +1671,36 @@
       action=pick(tr("Действие","Action"),[["turn_on",t("turnOn")],["turn_off",t("turnOff")]]);
       if(simple){source.value=when.entity_id;to.value=when.to;target.value=then.target.entity_id;action.value=command.split(".")[1];}
     }
-    const scope=document.createElement("p");
-    scope.textContent=source?tr("Редакторът поддържа едно включване или изключване като тригер и едно действие.",
-      "This editor supports one on/off state trigger and one action."):
-      tr("Тази автоматизация има разширена конфигурация. Тук можеш да промениш името.",
-        "This automation has an advanced configuration. You can change its name here.");
-    form.prepend(scope);
+    const structured=document.createElement("details");
+    const summary=document.createElement("summary");
+    summary.textContent=tr("Разширен редактор (JSON)","Advanced editor (JSON)");
+    const configuration=document.createElement("textarea");
+    configuration.rows=16;
+    configuration.spellcheck=false;
+    configuration.setAttribute("aria-label",summary.textContent);
+    const {id: _id, alias: _alias, ...editable}=conf;
+    configuration.value=JSON.stringify(editable,null,2);
+    structured.append(summary,configuration);
+    form.append(structured);
+    structured.ontoggle=()=>{
+      for(const field of [source,to,target,action].filter(Boolean)){
+        field.disabled=structured.open;
+        field.parentElement.hidden=structured.open;
+      }
+    };
+    if(entityId&&!simple)structured.open=true;
     const save=document.createElement("button");save.textContent=t("save");form.append(save);
     const err=document.createElement("p");err.setAttribute("role","alert");form.append(err);
     form.onsubmit=async event=>{
       event.preventDefault();if(save.disabled)return;save.disabled=true;
       try{
-        let cfg={...conf,alias:name.value.trim()}; delete cfg.id;
+        const edited=structured.open?JSON.parse(configuration.value):conf;
+        if(!edited||Array.isArray(edited)||typeof edited!=="object")throw new Error("Expected an object");
+        const cfg={...edited,alias:name.value.trim()};
+        delete cfg.id;
         if(!cfg.alias)throw Error();
         if(entityId){const latest=await call({type:"automation/config",entity_id:entityId});if(JSON.stringify(latest.config??latest)!==JSON.stringify(conf))throw Error();}
-        if(source){
+        if(source&&!structured.open){
           delete cfg.trigger;delete cfg.action;
           if(!source.value||!allows(latestEntity(target.value),"toggle"))throw Error();
           cfg.triggers=[{trigger:"state",entity_id:source.value,to:to.value}];
@@ -1805,6 +1830,11 @@
     }
     if(btn.dataset.physicalDevice){try{openPhysicalDevice(btn.dataset.physicalDevice);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.memoryAction){await memoryAction(btn.dataset.memoryAction,btn.dataset.proposalId);return;}
+    if(btn.dataset.exportBackup){
+      try{if(state.admin)await management.exportBackup(btn.dataset.exportBackup);}
+      catch(e){notice(formatError(e),true);}
+      return;
+    }
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
     if(btn.hasAttribute("data-voice")){try{await toggleVoice();}catch(e){notice(formatError(e),true);}return;}
     if(btn.hasAttribute("data-update-retry")){await refreshUpdateCenter();return;}
@@ -1860,7 +1890,15 @@
       catch(e){notice(formatError(e),true)}
       return;
     }
-    if(btn.dataset.options){try{await openFlow(btn.dataset.options,true)}catch(e){notice(formatError(e),true)}return;}
+    if(btn.dataset.reconfigure||btn.dataset.resumeFlow){
+      try{
+        const entry=state.configEntries.find(item=>item.entry_id===btn.dataset.reconfigure);
+        if(entry?.supports_reconfigure)await openFlow(entry.domain,{entryId:entry.entry_id});
+        else if(btn.dataset.resumeFlow)await openFlow(tr("Настрой интеграция","Set up integration"),{flowId:btn.dataset.resumeFlow});
+      }catch(e){notice(formatError(e),true)}
+      return;
+    }
+    if(btn.dataset.options){try{await openFlow(btn.dataset.options,{options:true})}catch(e){notice(formatError(e),true)}return;}
     const entry=btn.getAttribute("data-entry");
     if(entry){
       const value=state.configEntries.find(x=>x.entry_id===entry);
@@ -1911,5 +1949,14 @@
     }catch(e){notice(formatError(e),true)}
   });
   window.addEventListener("unhandledrejection",event=>{notice(formatError(event.reason),true)});
-  nav();initAuth().catch(e=>showLogin(formatError(e)));
+  if(location.pathname==="/auth/authorize"){
+    document.body.classList.add("setup-mode");
+    const query=new URLSearchParams(location.search);
+    const callback=query.get("redirect_uri");
+    // The gateway serves this document only for these exact mobile callbacks.
+    if(callback==="homeassistant://auth-callback"||callback==="com.stevora://auth/callback")
+      setup.signIn(Object.fromEntries(query));
+  }else{
+    nav();initAuth().catch(e=>showLogin(formatError(e)));
+  }
 })();

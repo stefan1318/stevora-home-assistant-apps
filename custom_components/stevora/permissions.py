@@ -25,6 +25,10 @@ def project_manifest_for_user(manifest: dict, user, *, panel=None) -> dict:
         and (allowed_rooms is None or (item["area_id"] in allowed_rooms
              and item["entity_id"].partition(".")[0] not in {"person", "device_tracker", "zone"}))
     }
+    visible.difference_update(
+        item["entity_id"] for item in manifest["entities"]
+        if item.get("manual_parent") and item["manual_parent"] not in visible
+    )
     controllable = sorted(
         entity_id
         for entity_id in visible

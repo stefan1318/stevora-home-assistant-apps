@@ -44,7 +44,7 @@ class DiscoveryRuntimeTests(unittest.TestCase):
         areas = types.ModuleType("homeassistant.helpers.area_registry")
         areas.async_get = lambda hass: _AreaRegistry(hass.test_areas)
         devices = types.ModuleType("homeassistant.helpers.device_registry")
-        devices.async_get = lambda hass: types.SimpleNamespace(devices={})
+        devices.async_get = lambda hass: types.SimpleNamespace(devices=getattr(hass, "test_devices", []))
         entities = types.ModuleType("homeassistant.helpers.entity_registry")
         entities.async_get = lambda hass: types.SimpleNamespace(entities=hass.test_entities)
         helpers.area_registry = areas
@@ -88,6 +88,30 @@ class DiscoveryRuntimeTests(unittest.TestCase):
         adaptive = self.discovery.build_manifest(hass, entry, adaptive=True)
         self.assertEqual([entity["entity_id"] for entity in adaptive["entities"]],
                          ["sensor.diagnostic", "vacuum.extra", "valve.water"])
+
+    def test_explicit_backlight_parent_uses_parent_device_and_room(self):
+        hass = _Hass([("entry", "Entry"), ("hall", "Hall")], [
+            ("light.indicator", "entry"), ("switch.parent", "hall"),
+        ], "home", False)
+        child = hass.test_entities["light.indicator"]
+        child.original_name = "Switch backlight"
+        parent = hass.test_entities["switch.parent"]
+        parent.device_id = "physical"
+        hass.test_devices = [types.SimpleNamespace(id="physical", area_id=None)]
+        hass.states = types.SimpleNamespace(async_all=lambda: [], get=lambda key: None)
+        entry = types.SimpleNamespace(entry_id="home", data={}, options={})
+        profiles = {"light.indicator": {"backlight_parent": "switch.parent"}}
+        hass.data["stevora"]["_admin_managers"] = types.SimpleNamespace(data={"device_profiles": profiles})
+        manifest = self.discovery.build_manifest(hass, entry, adaptive=True, advanced_children=True)
+        item = next(item for item in manifest["entities"] if item["entity_id"] == child.entity_id)
+        self.assertEqual((item["device_id"], item["area_id"], item["manual_parent"]),
+                         ("physical", "hall", parent.entity_id))
+        self.assertNotIn(child.entity_id, manifest["domain_mappings"].get("lighting", []))
+        legacy = self.discovery.build_manifest(hass, entry)
+        self.assertNotIn(child.entity_id, {item["entity_id"] for item in legacy["entities"]})
+        del hass.test_entities[parent.entity_id]
+        updated = self.discovery.build_manifest(hass, entry, adaptive=True, advanced_children=True)
+        self.assertNotIn(child.entity_id, {item["entity_id"] for item in updated["entities"]})
 
     def test_two_independent_homes_do_not_share_entities(self):
         home_a = _Hass(

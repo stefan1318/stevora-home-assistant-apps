@@ -3,6 +3,7 @@ from pathlib import Path
 from shutil import which
 import json
 import os
+from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect
 root=Path('distribution/native-image/web')
 with sync_playwright() as pw:
@@ -14,6 +15,7 @@ with sync_playwright() as pw:
  blocked=[]
  logins=[]
  transport={}
+ writes=[]
  apps={'fail':False,'installed':[{'name':'Terminal','slug':'test_terminal','state':'started','ingress':True}]}
  device={"entity_id":"light.test","name":"Desk lamp","area_id":"desk","available_controls":["brightness","toggle"],"controls":["brightness"]}
  failed=[True]
@@ -33,6 +35,26 @@ with sync_playwright() as pw:
   if path.startswith(('/frontend_latest/','/frontend_es5/','/config/','/profile/','/auth/authorize')):
    blocked.append(path)
    return reply({},404)
+  if path=='/api/config/automation/config/test-automation':
+   assert req.method=='POST' and req.headers.get('authorization')=='Bearer mock-access'
+   writes.append(req.post_data_json)
+   return reply({'result':'ok'})
+  if path.startswith('/api/config/config_entries/flow'):
+   if req.method=='POST' and path.endswith('/flow'):
+    assert req.post_data_json=={'handler':'test_entry','entry_id':'test-id'}
+    return reply({'type':'form','flow_id':'test-flow','data_schema':[{'name':'host','required':True}]})
+   if req.method=='GET' and path.endswith('/reauth'):
+    return reply({'type':'form','flow_id':'reauth','data_schema':[{'name':'pin','required':True}]})
+   if req.method=='POST':
+    writes.append(req.post_data_json)
+    return reply({'type':'create_entry'})
+  if path=='/api/backup/upload':
+   assert req.headers.get('authorization')=='Bearer mock-access'
+   assert 'agent_id=hassio.local' in req.url and b'name="file"' in req.post_data_buffer
+   return reply({'backup_id':'12345678'})
+  if path=='/api/backup/download/abc12345':
+   assert 'authSig=fixture' in req.url
+   return r.fulfill(body='test archive',headers={'Content-Disposition':'attachment; filename="fixture.tar"'})
   if path=='/auth/login_flow':
    return reply({'type':'form','flow_id':'login','data_schema':[{'name':'username'},{'name':'password'}]})
   if path=='/auth/login_flow/login':
@@ -64,7 +86,17 @@ with sync_playwright() as pw:
    if typ=='stevora/os/v1/manifest/subscribe': transport['subscription']=m['id']
    vals['stevora/os/v2/manifest']={'schema_version':'2.0','installation_id':'test','entities':[device],'rooms':[{'id':'desk','name':'Desk'}],'controllable_entities':['light.test']}
    vals['stevora/os/v1/people']=[dict(entity_id='person.test',state='home',attributes=dict(friendly_name='Test resident',latitude=42.2,longitude=24.4,gps_accuracy=9),last_updated='2026-11-23T12:00:00Z')]
-   vals['get_states']=[{'entity_id':'light.test','state':'on','attributes':{'brightness':128}}]
+   vals['get_states']=[{'entity_id':'light.test','state':'on','attributes':{'brightness':128}},
+                       {'entity_id':'automation.test','state':'on','attributes':{'friendly_name':'Evening routine'}}]
+   vals['stevora/os/v2/manifest']['entities'] += [{'entity_id':'automation.test','name':'Evening routine','area_id':'desk'}]
+   vals['automation/config']={'config':{'id':'test-automation','alias':'Evening routine',
+                                        'triggers':[{'trigger':'time','at':'19:30:00'}],
+                                        'actions':[{'delay':'00:00:15'}],'mode':'queued'}}
+   vals['config_entries/get']=[{'entry_id':'test-id','domain':'test_entry','title':'Example','supports_reconfigure':True}]
+   vals['config_entries/flow/progress']=[{'flow_id':'reauth','handler':'test_entry','context':{'source':'reauth'}}]
+   vals['backup/config/info']={'config':{'schedule':{'recurrence':'never','days':[],'time':None},
+                                       'create_backup':{'agent_ids':['hassio.local']}}}
+   vals['auth/sign_path']={'path':m.get('path','')+'&authSig=fixture'}
    vals['auth/long_lived_access_token']='mock-scoped-token'
    vals['supervisor/ingress/info']={'ingress_url':'/api/hassio_ingress/mock/'}
    vals['supervisor/ingress/session']={'session':'mock-session'}
@@ -138,6 +170,25 @@ with sync_playwright() as pw:
  transport['socket'].send(json.dumps({'type':'event','id':transport['subscription'],'event':{'manifest_changed':True}}))
  expect(page.get_by_text('Renamed from mobile',exact=True)).to_be_visible()
  page.locator('[data-view="backups"]').click()
+ page.get_by_role('button',name='Schedule').click()
+ page.get_by_label('Frequency').select_option('custom_days')
+ page.get_by_label('System local time').fill('03:15')
+ page.get_by_label('Wednesday').check()
+ if output:=os.environ.get('STEVORA_PLAN_A_VISUAL'):
+  path=Path(output)
+  path.mkdir(parents=True,exist_ok=True)
+  page.screenshot(path=str(path/'backup-schedule.png'))
+ page.get_by_role('button',name='Save',exact=True).click()
+ expect(page.get_by_text('Backup schedule saved.')).to_be_visible()
+ assert any(m.get('type')=='backup/config/update' and
+            m.get('schedule')=={'recurrence':'custom_days','days':['wed'],'time':'03:15'} for m in events)
+ with page.expect_download() as downloaded:
+  page.get_by_role('button',name='Download',exact=True).click()
+ assert downloaded.value.path().read_bytes()==b'test archive'
+ page.get_by_role('button',name='Import backup').click()
+ page.get_by_label('Backup (.tar)').set_input_files({'name':'test.tar','mimeType':'application/x-tar','buffer':b'fixture'})
+ page.get_by_role('button',name='Import',exact=True).click()
+ expect(page.get_by_text('Backup imported.')).to_be_visible()
  page.get_by_role('button',name='Restore local backup').click()
  page.get_by_label('Backup key (if required)').fill('test-backup-key')
  page.once('dialog',lambda dialog:dialog.dismiss())
@@ -148,6 +199,28 @@ with sync_playwright() as pw:
  expect(page.get_by_text('Restore was requested.',exact=False)).to_be_visible()
  assert any(m.get('endpoint')=='/backups/abc12345/restore/full' and
             m.get('data')=={'background':True,'location':None,'password':'test-backup-key'} for m in events)
+ page.locator('[data-view="automations"]').click()
+ page.get_by_role('button',name='Edit',exact=True).click()
+ editor=page.get_by_role('dialog')
+ config=editor.get_by_label('Advanced editor (JSON)')
+ initial=json.loads(config.input_value())
+ assert initial['mode']=='queued'
+ initial['actions'].append({'action':'light.turn_on','target':{'entity_id':'light.test'}})
+ config.fill(json.dumps(initial))
+ if output:=os.environ.get('STEVORA_PLAN_A_VISUAL'):
+  page.screenshot(path=str(Path(output)/'automation-editor.png'))
+ editor.get_by_role('button',name='Save',exact=True).click()
+ expect(editor).to_have_count(0)
+ assert writes[-1]=={'alias':'Evening routine',**initial}
+ page.locator('[data-view="integrations"]').click()
+ page.get_by_role('button',name='Reconfigure').click()
+ page.get_by_label('host').fill('example.test')
+ page.get_by_role('button',name='Confirm',exact=True).click()
+ page.get_by_role('button',name='test_entry · reauth').click()
+ page.get_by_label('pin').fill('1234')
+ page.get_by_role('button',name='Confirm',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ assert writes[-2:]==[{'host':'example.test'},{'pin':'1234'}],writes
  page.locator('[data-view="users"]').click()
  page.get_by_role('button',name='Two-factor authentication').click()
  page.get_by_role('button',name='Continue',exact=True).click()
@@ -237,5 +310,43 @@ with sync_playwright() as pw:
  assert [m.get('code') for m in logins]==[None,'000000','001234']
  assert not blocked,blocked
  assert 'test-login-password' not in page.evaluate('JSON.stringify(sessionStorage)+JSON.stringify(localStorage)')
- print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and ingress, native login BG/EN with MFA, local restore request, TOTP enrollment, account creation and pipeline creation')
+ mobile=ctx.new_page()
+ mobile_requests=[]
+ ios_client='https://raw.githubusercontent.com/stefan1318/HA_iOS/e1081cb7f86006eb1d11b8bca336c7247e245b0b/STEVORA/oauth/ios-client.html'
+ def mobile_route(r):
+  path=r.request.url.split('stevora.test')[1].split('?')[0]
+  if path=='/auth/authorize':
+   return r.fulfill(path=str((root/'index.html').resolve()))
+  if path=='/auth/login_flow' or path=='/auth/login_flow/mobile':
+   values=r.request.post_data_json
+   mobile_requests.append(values)
+   fields=[{'name':'username'},{'name':'password'}]
+   if 'password' in values:
+    fields=[{'name':'multi_factor_auth_module','options':[['totp','Authenticator'],['notify','Notification']]}]
+   if 'multi_factor_auth_module' in values:
+    fields=[{'name':'code'}]
+   if values.get('code')=='001234':
+    return r.fulfill(json={'type':'create_entry','result':'test-mobile-code'})
+   return r.fulfill(json={'type':'form','flow_id':'mobile','data_schema':fields if 'code' not in values else [{'name':'code'}],
+                         'errors':{'base':'invalid_code'} if 'code' in values else {}})
+  return route(r)
+ mobile.route('http://stevora.test/**',mobile_route)
+ mobile.goto('http://stevora.test/auth/authorize?'+urlencode({
+  'response_type':'code','client_id':ios_client,'redirect_uri':'com.stevora://auth/callback',
+  'code_challenge':'a'*43,'code_challenge_method':'S256','state':'client-state'}))
+ mobile.get_by_label('Username').fill('owner')
+ mobile.get_by_label('Password',exact=True).fill('test-mobile-password')
+ mobile.get_by_role('button',name='Sign in',exact=True).click()
+ mobile.get_by_label('Verification method').select_option('totp')
+ mobile.get_by_role('button',name='Sign in',exact=True).click()
+ mobile.get_by_label('Verification code').fill('000000')
+ mobile.get_by_role('button',name='Sign in',exact=True).click()
+ expect(mobile.get_by_role('alert')).to_contain_text('Sign-in was not confirmed')
+ assert mobile_requests[0]['code_challenge']=='a'*43
+ assert mobile_requests[0]['code_challenge_method']=='S256'
+ assert mobile_requests[0]['redirect_uri']=='com.stevora://auth/callback'
+ assert mobile_requests[2]['multi_factor_auth_module']=='totp'
+ assert mobile_requests[3]['code']=='000000'
+ assert not blocked,blocked
+ print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and ingress, native login BG/EN with MFA, local restore request, TOTP enrollment, account creation, pipeline creation, automation JSON round-trip, reconfigure and reauth, backup import/export/schedule and mobile PKCE/MFA requests')
  browser.close()

@@ -206,9 +206,13 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
     primary_devices = {(item["device_id"], item["area_id"]) for item in scoped["entities"]
                        if item["device_id"] and item["entity_category"] is None
                        and not item.get("advanced_child")}
+    primary_entities = {item["entity_id"] for item in scoped["entities"]
+                        if item["device_id"] and item["entity_category"] is None
+                        and not item.get("advanced_child")}
     for item in scoped["entities"]:
         advanced = item.get("advanced_child")
-        if advanced and (item["device_id"], item["area_id"]) not in primary_devices:
+        if advanced and ((item["device_id"], item["area_id"]) not in primary_devices
+                         or (item.get("manual_parent") and item["manual_parent"] not in primary_entities)):
             continue
         entity_id, domain = item["entity_id"], item["domain"]
         state = states(entity_id)
