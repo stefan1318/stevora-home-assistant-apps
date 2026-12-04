@@ -4,6 +4,7 @@ All device actions remain protected by Home Assistant, not this manifest.
 """
 import json
 import zlib
+from collections import defaultdict
 from types import SimpleNamespace
 from homeassistant.helpers import area_registry, device_registry, entity_registry
 from .const import SCHEMA_VERSION, CONF_LANGUAGE, DEFAULT_LANGUAGE
@@ -86,6 +87,12 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
             if state.entity_id not in entities.entities
         )
 
+    physical_parents = defaultdict(list)
+    if advanced_children:
+        for entity in registry_entities:
+            if is_physical_parent(entity) and visibility.get(entity.entity_id) != "exclude":
+                physical_parents[entity.device_id].append(entity)
+
     for entity in registry_entities:
         if entity.disabled_by is not None or entity.hidden_by is not None:
             skip(entity, "disabled" if entity.disabled_by is not None else "hidden")
@@ -104,16 +111,21 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
         live_name = getattr(live, "name", None) if adaptive else None
         backlight = is_backlight_entity(entity.entity_id, entity.name, entity.original_name, live_name)
         manual_parent_id = profile.get("backlight_parent") if advanced_children else None
-        manual_parent = entities.entities.get(manual_parent_id) if manual_parent_id else None
-        if not (manual_parent and is_physical_parent(manual_parent) and is_backlight_candidate(entity)):
-            manual_parent = None
-        if manual_parent:
-            device = device_by_id.get(manual_parent.device_id)
-        advanced_backlight = (
-            advanced_children and backlight and device is not None
-            and (manual_parent or (not manual_parent_id
-                 and visibility.get(entity.entity_id) == "include" and is_registered_backlight(entity)))
-        )
+        parent = entities.entities.get(manual_parent_id) if manual_parent_id else None
+        if not (parent and is_physical_parent(parent) and is_backlight_candidate(entity)):
+            parent = None
+        automatic_parent = False
+        if advanced_children and not manual_parent_id and device and is_registered_backlight(entity):
+            candidates = physical_parents[device.id]
+            via_device = getattr(device, "via_device_id", None)
+            if not candidates and via_device in device_by_id:
+                candidates = physical_parents[via_device]
+            if len(candidates) == 1:
+                parent = candidates[0]
+                automatic_parent = True
+        if parent:
+            device = device_by_id.get(parent.device_id)
+        advanced_backlight = bool(advanced_children and backlight and device and parent)
         if backlight and not advanced_backlight:
             skip(entity, "backlight")
             continue
@@ -121,6 +133,8 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
             visibility.get(entity.entity_id) == "include"
             or entity.entity_id in explicit_entities
             or entity.entity_id in device_profiles
+            or (automatic_parent and (parent.entity_id in device_profiles
+                or parent.entity_id in explicit_entities or visibility.get(parent.entity_id) == "include"))
         )
         if not auto_discovery and not manually_selected:
             skip(entity, "auto_discovery_disabled")
@@ -131,9 +145,9 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
             skip(entity, "categorized")
             continue
         area_id = profile.get("area_id") or entity.area_id or (device.area_id if device else None)
-        if manual_parent:
-            area_id = (device_profiles.get(manual_parent.entity_id, {}).get("area_id")
-                       or manual_parent.area_id or (device.area_id if device else None))
+        if parent:
+            area_id = (device_profiles.get(parent.entity_id, {}).get("area_id")
+                       or parent.area_id or (device.area_id if device else None))
         if area_id is None:
             # A deliberately classified device is an explicit inclusion
             # request. Never lose it merely because HA has no assigned room.
@@ -173,7 +187,7 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
             "entity_id": entity.entity_id,
             "domain": domain,
             "area_id": area_id,
-            "device_id": manual_parent.device_id if manual_parent else entity.device_id,
+            "device_id": parent.device_id if parent else entity.device_id,
             "name": display_name,
             "source_name": display_name,
             "original_name": original_name,
@@ -192,7 +206,7 @@ def build_manifest(hass, entry, *, adaptive=False, advanced_children=False):
                 "entity_category": entity_category,
                 "profile_category": profile.get("display_category", "auto"),
                 **({"advanced_child": "backlight"} if advanced_backlight else {}),
-                **({"manual_parent": manual_parent.entity_id} if manual_parent else {}),
+                **({"manual_parent": parent.entity_id} if parent else {}),
             } if adaptive else {}),
         })
         counts["included"] += 1

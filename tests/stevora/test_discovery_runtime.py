@@ -113,6 +113,35 @@ class DiscoveryRuntimeTests(unittest.TestCase):
         updated = self.discovery.build_manifest(hass, entry, adaptive=True, advanced_children=True)
         self.assertNotIn(child.entity_id, {item["entity_id"] for item in updated["entities"]})
 
+    def test_automatic_backlight_uses_registry_parent_or_reports_ambiguity(self):
+        hass = _Hass([("room", "Room")], [
+            ("light.backlight", None), ("light.standalone", "room"), ("switch.relay", "room"),
+        ], "home", False)
+        child = hass.test_entities["light.backlight"]
+        child.entity_category = "config"
+        relay = hass.test_entities["switch.relay"]
+        relay.device_id = "physical"
+        hass.test_devices = [
+            types.SimpleNamespace(id="physical", area_id=None),
+            types.SimpleNamespace(id="child", area_id=None, via_device_id="physical"),
+        ]
+        hass.states = types.SimpleNamespace(async_all=lambda: [], get=lambda key: None)
+        entry = types.SimpleNamespace(entry_id="home", data={}, options={})
+        for device_id in ("physical", "child"):
+            with self.subTest(device_id=device_id):
+                child.device_id = device_id
+                manifest = self.discovery.build_manifest(hass, entry, adaptive=True, advanced_children=True)
+                items = {item["entity_id"]: item for item in manifest["entities"]}
+                nested = items[child.entity_id]
+                self.assertEqual((nested["device_id"], nested["area_id"], nested["advanced_child"]),
+                                 ("physical", "room", "backlight"))
+                self.assertNotIn("advanced_child", items["light.standalone"])
+                self.assertNotIn(child.entity_id, manifest["domain_mappings"]["lighting"])
+        hass.test_entities["light.standalone"].device_id = "physical"
+        ambiguous = self.discovery.build_manifest(hass, entry, adaptive=True, advanced_children=True)
+        self.assertNotIn(child.entity_id, {item["entity_id"] for item in ambiguous["entities"]})
+        self.assertEqual(ambiguous["discovery_diagnostics"]["counts"]["backlight"], 1)
+
     def test_two_independent_homes_do_not_share_entities(self):
         home_a = _Hass(
             [("living", "Living Room")],
