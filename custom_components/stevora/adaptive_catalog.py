@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 
+from .device_capabilities import DOMAIN_CATEGORIES as NATIVE_DOMAIN_CATEGORIES
 from .device_customization import is_backlight_entity
 from .localization import localize_name
 
@@ -220,8 +221,12 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
         stable_id = "registry:" + item["registry_id"] if item["registry_id"] else "entity:" + entity_id
         device_id = "device:" + item["device_id"] if item["device_id"] else stable_id
         device_class = item["device_class"] or attrs.get("device_class")
-        category = DOMAIN_CATEGORIES.get(domain) or CLASS_CATEGORIES.get(domain, {}).get(device_class)
-        source = "ha_domain" if domain in DOMAIN_CATEGORIES else "ha_device_class" if category else "fallback"
+        category = CLASS_CATEGORIES.get(domain, {}).get(device_class)
+        if category:
+            source = "ha_device_class"
+        else:
+            category = DOMAIN_CATEGORIES.get(domain) or NATIVE_DOMAIN_CATEGORIES.get(domain)
+            source = "ha_domain" if category else "fallback"
         manual = item["profile_category"]
         if manual not in LABELS:
             manual = overrides.get(device_id, {}).get("category")
