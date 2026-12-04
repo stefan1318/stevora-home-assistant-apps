@@ -1,5 +1,6 @@
 """Regression tests: STEVORA first-boot hook must never corrupt upstream Bash."""
 import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
@@ -29,8 +30,13 @@ class TestDataImagePatch(unittest.TestCase):
             self.assertEqual(patched.count(MODULE.MARKER), 1)
             self.assertEqual(patched.count(MODULE.PINNED_UNMOUNT), 1)
             self.assertIn("native_bootstrap: true", patched)
-            self.assertIn("http:\n  server_port: 8123", patched)
-            self.assertNotIn("server_port: 80\n", patched)
+            configuration = MODULE.HOOK.split("<<'STEVORA_NATIVE_CONFIGURATION'\n")[1].splitlines()
+            self.assertNotIn("http:", configuration)
+            store = MODULE.HOOK.split("<<'STEVORA_HTTP_STORE'\n")[1].splitlines()[0]
+            self.assertEqual(json.loads(store), {
+                "version": 1, "minor_version": 1, "key": "http",
+                "data": {"server_port": 8123},
+            })
             self.assertIn("stevora-custom-components/stevora", patched)
             subprocess.run(["bash", "-n", str(filename)], check=True)
             with self.assertRaisesRegex(ValueError, "already installed"):

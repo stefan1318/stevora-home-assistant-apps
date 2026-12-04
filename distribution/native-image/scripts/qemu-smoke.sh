@@ -106,3 +106,7 @@ print("Native boot and HTTP service PASS; the image advertises signed OTA capabi
 PY
 
 echo "Native $ARCH image boot verified: STEVORA root / reachable on HTTP TCP/80."
+
+if [[ -n "${QEMU_CORE_TEST_PYTHON:-}" ]]; then
+  "$QEMU_CORE_TEST_PYTHON" "$(dirname "$0")/../tests/core_boot.py" http://127.0.0.1:18080     | tee "$LOGDIR/core-boot.log"
+fi

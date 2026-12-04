@@ -26,11 +26,18 @@ sudo cp -a "$stevora_adapter" "$data_dir/supervisor/homeassistant/custom_compone
 if [ ! -e "$data_dir/supervisor/homeassistant/configuration.yaml" ]; then
   sudo tee "$data_dir/supervisor/homeassistant/configuration.yaml" > /dev/null <<'STEVORA_NATIVE_CONFIGURATION'
 default_config:
-http:
-  server_port: 8123
 stevora:
   native_bootstrap: true
 STEVORA_NATIVE_CONFIGURATION
+  # Core 2026.8+ migrates the original HTTP store to its stable slot.
+  # A YAML http: block instead stages a trial with a five-minute rollback.
+  if [ ! -e "$data_dir/supervisor/homeassistant/.storage/http" ]; then
+    sudo install -d -m 0700 "$data_dir/supervisor/homeassistant/.storage"
+    sudo tee "$data_dir/supervisor/homeassistant/.storage/http" > /dev/null <<'STEVORA_HTTP_STORE'
+{"version":1,"minor_version":1,"key":"http","data":{"server_port":8123}}
+STEVORA_HTTP_STORE
+    sudo chmod 0600 "$data_dir/supervisor/homeassistant/.storage/http"
+  fi
 fi
 
 """

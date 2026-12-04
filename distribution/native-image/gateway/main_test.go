@@ -58,13 +58,29 @@ func TestLocalTLSCertificate(t *testing.T){
 }
 
 func TestExplicitRecoveryRoute(t *testing.T) {
- core,err:=url.Parse("http://127.0.0.1:8123")
- if err!=nil {
-  t.Fatal(err)
- }
- w:=httptest.NewRecorder()
- newRouter(t.TempDir(),core).ServeHTTP(w,httptest.NewRequest(http.MethodGet,"https://stevora.local/recovery",nil))
- if w.Code!=http.StatusTemporaryRedirect || w.Header().Get("Location")!="/config/dashboard" {
-  t.Fatalf("unexpected recovery response: %d %q",w.Code,w.Header().Get("Location"))
- }
+	status := http.StatusServiceUnavailable
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/providers" {
+			t.Errorf("unexpected probe: %s", r.URL.Path)
+		}
+		w.WriteHeader(status)
+	}))
+	defer upstream.Close()
+	core, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := newRouter(t.TempDir(), core)
+	request := httptest.NewRequest(http.MethodGet, "https://stevora.local/recovery", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, request)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "ha core logs") {
+		t.Fatalf("unexpected offline recovery response: %d %q", w.Code, w.Body.String())
+	}
+	status = http.StatusOK
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, request)
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/config/dashboard" {
+		t.Fatalf("unexpected available recovery response: %d %q", w.Code, w.Header().Get("Location"))
+	}
 }
