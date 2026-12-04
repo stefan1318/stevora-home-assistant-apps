@@ -238,7 +238,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
   async function profile(){
     const user=await call({type:"auth/current_user"});
     editor(user.name||l("Моят профил","My profile"),[pick("language",l("Език на STEVORA","STEVORA language"),[["bg","Български"],["en","English"]],currentLanguage())],async v=>{
-      await call({type:"frontend/set_user_data",key:"stevora_profile",value:{language:v.language}});
+      await call({type:"stevora/os/v1/profile/set",language:v.language});
       setLanguage(v.language);await refresh();
     });
   }
@@ -270,19 +270,178 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
       if(confirm(l("Отмени достъпа с този токен?","Revoke access with this token?")))await call({type:"auth/delete_refresh_token",refresh_token_id:id});
     },l("Отмени достъпа","Revoke access"));
   }
+  async function restore(){
+    const {backups}=await supervisor("/backups");
+    const full=(backups||[]).filter(item=>{
+      const locations=item.locations||[item.location??null];
+      return item.type==="full" && /^[a-f0-9]{8}$/.test(item.slug) &&
+        locations.some(location=>location===null||location===".local");
+    });
+    const title=l("Възстановяване от архив","Restore local backup");
+    if(!full.length){
+      showResult(title,l("Няма налични пълни архиви.","No full backups are available."));
+      return;
+    }
+    editor(title,[
+      pick("slug",l("Архив","Backup"),full.map(item=>[item.slug,[item.name,item.date,item.slug].filter(Boolean).join(" · ")]),full[0].slug),
+      field("password",l("Ключ за архив (ако е необходим)","Backup key (if required)"),"","password",{autocomplete:"off"})
+    ],async ({slug,password})=>{
+      const selected=full.find(item=>item.slug===slug);
+      if(!selected)return false;
+      if(!confirm(l("Възстановяването ще замени текущите данни. Потвърди архив: ",
+        "Restore will replace current data. Confirm backup: ")+(selected.name||slug)+" · "+slug))return false;
+      const result=await supervisor("/backups/"+slug+"/restore/full","POST",{
+        background:true,location:null,...(password?{password}:{})
+      });
+      if(!result?.job_id){
+        report(l("Статусът на възстановяването е неизвестен. Провери системния журнал.",
+          "Restore status is unknown. Check the system log."),true);
+        return;
+      }
+      report(l("Възстановяването е заявено. Връзката може да прекъсне.",
+        "Restore was requested. The connection may drop.")+" · "+result.job_id);
+    },l("Възстанови","Restore"));
+  }
+  async function mfa(){
+    const user=await call({type:"auth/current_user"});
+    const modules=(user.mfa_modules||[]).filter(module=>module.id==="totp"||module.enabled);
+    const title=l("Двуфакторна защита","Two-factor authentication");
+    if(!modules.length){
+      showResult(title,l("Няма налични методи за потвърждение.","No verification methods are available."));
+      return;
+    }
+    editor(title,[pick("id",l("Метод","Method"),entries(modules),modules[0].id)],async ({id})=>{
+      const module=modules.find(item=>item.id===id);
+      if(!module)return false;
+      if(module.enabled){
+        if(!confirm(l("Изключи ","Disable ")+module.name+"?"))return false;
+        await call({type:"auth/depose_mfa",mfa_module_id:id});
+        await refresh();
+        return;
+      }
+      const step=await call({type:"auth/setup_mfa",mfa_module_id:id});
+      const key=step.description_placeholders?.code;
+      if(step.type!=="form"||!step.flow_id||!key||step.data_schema?.length!==1||step.data_schema[0].name!=="code")
+        throw Error(l("Методът за настройка не се поддържа.","This setup method is unsupported."));
+      editor(title,[field("code",l("Добави този ключ в приложението си за кодове, после въведи текущия код. ",
+        "Add this key to your authenticator app, then enter its current code. ")+key,"","text",
+        {required:true,autocomplete:"one-time-code",pattern:"[0-9]{6}"})],async ({code})=>{
+        const result=await call({type:"auth/setup_mfa",flow_id:step.flow_id,user_input:{code}});
+        if(result.type!=="create_entry")throw Error(l("Кодът не е потвърден.","The code was not accepted."));
+        await refresh();
+      });
+    },l("Продължи","Continue"));
+  }
+  async function pipelines(){
+    const [config,conversation,states]=await Promise.all([
+      call({type:"assist_pipeline/pipeline/list"}),call({type:"conversation/agent/list"}),call({type:"get_states"})
+    ]);
+    const title=l("Гласови асистенти","Voice pipelines");
+    const none=["",l("Без доставчик","No provider")];
+    const engines=(domain,current)=>{
+      const installed=states.filter(item=>item.entity_id.startsWith(domain+"."))
+        .map(item=>[item.entity_id,item.attributes?.friendly_name||item.entity_id]);
+      if(current&&!installed.some(([id])=>id===current))installed.push([current,current]);
+      return [none,...installed];
+    };
+    const choices=[["",l("Нов асистент","New pipeline")],...entries(config.pipelines)];
+    editor(title,[pick("id",l("Асистент","Pipeline"),choices,config.preferred_pipeline||"")],({id})=>{
+      const item=config.pipelines.find(pipeline=>pipeline.id===id)||{};
+      const agents=entries(conversation.agents||[]);
+      if(item.conversation_engine&&!agents.some(([key])=>key===item.conversation_engine))
+        agents.push([item.conversation_engine,item.conversation_engine]);
+      if(!agents.length)throw Error(l("Няма разговорни доставчици.","No conversation providers are available."));
+      const current=item.language||currentLanguage();
+      const specs=[
+        field("name",l("Име","Name"),item.name,"text",{required:true}),
+        field("language",l("Език на асистента","Pipeline language"),current,"text",{required:true}),
+        pick("conversation_engine",l("Разговорен доставчик","Conversation provider"),agents,item.conversation_engine||agents[0][0]),
+        field("conversation_language",l("Език на разговора","Conversation language"),item.conversation_language||current,"text",{required:true}),
+        pick("stt_engine",l("Разпознаване на реч","Speech-to-text provider"),engines("stt",item.stt_engine),item.stt_engine||""),
+        field("stt_language",l("Език за разпознаване","Speech recognition language"),item.stt_language),
+        pick("tts_engine",l("Синтез на реч","Text-to-speech provider"),engines("tts",item.tts_engine),item.tts_engine||""),
+        field("tts_language",l("Език за синтез","Speech synthesis language"),item.tts_language),
+        field("tts_voice",l("Глас","Voice"),item.tts_voice),
+        field("preferred",l("Предпочитан асистент","Preferred pipeline"),id===config.preferred_pipeline,"checkbox")
+      ];
+      editor(item.name||title,specs,async ({preferred,...values})=>{
+        for(const key of ["stt_engine","tts_engine"])values[key] ||= null;
+        values.stt_language=values.stt_engine?values.stt_language.trim():null;
+        values.tts_language=values.tts_engine?values.tts_language.trim():null;
+        values.tts_voice=values.tts_engine?values.tts_voice.trim()||null:null;
+        if((values.stt_engine&&!values.stt_language)||(values.tts_engine&&!values.tts_language))
+          throw Error(l("Въведи език за избрания доставчик.","Enter a language for the selected provider."));
+        const wake_word_entity=item.wake_word_entity??item.wake_word_engine??null;
+        const engineKey="wake_word_engine" in item?"wake_word_engine":"wake_word_entity";
+        const operation=id?"update":"create";
+        const result=await call({type:"assist_pipeline/pipeline/"+operation,...(id?{pipeline_id:id}:{}),...values,
+          [engineKey]:wake_word_entity,wake_word_id:item.wake_word_id??null,
+          ...(typeof item.prefer_local_intents==="boolean"?{prefer_local_intents:item.prefer_local_intents}:{})});
+        if(preferred && (id||result?.id)){
+          try{await call({type:"assist_pipeline/pipeline/set_preferred",pipeline_id:id||result.id});}
+          catch {report(l("Асистентът е запазен. Предпочитаният асистент не е променен.",
+            "Pipeline saved. The preferred pipeline was not changed."),true);}
+        }
+        await refresh();
+      });
+    },l("Редактирай","Edit"));
+  }
+  const roles=strings(["system-users","system-admin","system-read-only"]);
+  function newAccount(){
+    editor(l("Нов акаунт","New account"),[
+      field("name",l("Име","Name"),"","text",{required:true,maxLength:80}),
+      pick("group",l("Роля","Role"),roles,"system-users"),
+      field("local_only",l("Само локален вход","Local sign-in only"),false,"checkbox")
+    ],async ({name,group,local_only})=>{
+      const displayName=name.trim();
+      if(!displayName)throw Error(l("Въведи име.","Enter a name."));
+      if(!confirm(l("Създай акаунт ","Create account ")+displayName+" · "+group+"?"))return false;
+      const {user}=await call({type:"config/auth/create",name:displayName,group_ids:[group],local_only});
+      if(!user?.id)throw Error(l("Статусът е неизвестен. Провери списъка с акаунти.","Status is unknown. Check the accounts list."));
+      attachCredentials(user);
+    },l("Създай","Create"));
+  }
+  function attachCredentials(user){
+    editor(l("Настрой локален вход за ","Set up local sign-in for ")+user.name,[
+      field("username",l("Потребителско име","Username"),"","text",{required:true,autocomplete:"off"}),
+      field("password",l("Парола","Password"),"","password",{required:true,autocomplete:"new-password"})
+    ],async ({username,password})=>{
+      await call({type:"config/auth_provider/homeassistant/create",user_id:user.id,username:username.trim(),password});
+      await refresh();
+    });
+  }
   async function accounts(){
-    const users=(await call({type:"config/auth/list"})).filter(u=>!u.system_generated);
-    editor(l("Потребители","Users"),[pick("id",l("Акаунт","Account"),entries(users),users[0]?.id)],({id})=>{
-      const u=users.find(x=>x.id===id);if(!u)throw Error("Unknown user");
+    const [listed,viewer]=await Promise.all([call({type:"config/auth/list"}),call({type:"auth/current_user"})]);
+    const users=listed.filter(u=>!u.system_generated);
+    editor(l("Потребители","Users"),[
+      pick("id",l("Акаунт","Account"),entries(users),users[0]?.id),
+      pick("operation",l("Действие","Action"),[
+        ["edit",l("Редактирай","Edit")],["credentials",l("Настрой локален вход","Set up local sign-in")],
+        ["delete",l("Изтрий","Delete")]
+      ],"edit")
+    ],async ({id,operation})=>{
+      const u=users.find(x=>x.id===id);if(!u)throw Error(l("Неизвестен акаунт.","Unknown account."));
+      if(operation==="credentials"){
+        if(u.is_owner)throw Error(l("Собственикът управлява паролата от профила си.","The owner manages their password from their profile."));
+        attachCredentials(u);
+        return;
+      }
+      if(operation==="delete"){
+        if(u.is_owner||u.id===viewer.id)throw Error(l("Този акаунт е защитен.","This account is protected."));
+        if(!confirm(l("Изтриване на акаунт и достъп: ","Delete account and access: ")+u.name+"?"))return false;
+        await call({type:"config/auth/delete",user_id:u.id});
+        await refresh();
+        return;
+      }
       const specs=[field("name",l("Име","Name"),u.name,"text",{required:true})];
       if(!u.is_owner)specs.push(field("is_active",l("Активен","Active"),u.is_active,"checkbox"),field("local_only",l("Само локален вход","Local sign-in only"),u.local_only,"checkbox"),
-        pick("group",l("Роля","Role"),strings(["system-users","system-admin","system-read-only"]),u.group_ids[0]));
+        pick("group",l("Роля","Role"),roles,u.group_ids[0]));
       editor(u.name,specs,async v=>{
         const changed={};
         for(const s of specs)if(v[s.key]!==s.value){if(s.key==="group")changed.group_ids=[v.group];else changed[s.key]=v[s.key];}
         if(Object.keys(changed).length&&confirm(l("Запази промените по акаунта?","Save account changes?")))await call({type:"config/auth/update",user_id:id,...changed});await refresh();
       });
-    },l("Редактирай","Edit"));
+    },l("Продължи","Continue"));
   }
   async function host(action){
     const operations={
@@ -305,7 +464,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
           l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
     }finally{hostOperation=false;}
   }
-  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,
+  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,mfa,pipelines,
     check:async()=>{
       const s=await rest("/api/config/core/check_config","POST");
       showResult(l("Проверка на конфигурацията","Configuration check"),

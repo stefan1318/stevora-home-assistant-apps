@@ -23,7 +23,7 @@
       managed:"Управлява се от Home Assistant Core / Supervisor",start:"Старт",stop:"Стоп",
       restart:"Рестарт",update:"Обнови",install:"Инсталирай",remove:"Премахни",
       details:"Детайли",logs:"Логове",save:"Запази",confirm:"Потвърждение",
-      backupCreate:"Създай пълен архив",backupRestore:"Възстанови",backupCaution:"Управлявай възстановяването от настройките за архиви на Home Assistant.",
+      backupCreate:"Създай пълен архив",backupRestore:"Възстанови",
       updateCaution:"Инсталирай подписани пакети за STEVORA от „Обновявания“.",
       systemReadOnly:"Системните данни са реални. Промените в мрежа, диск, OS и потребителски роли са заключени в тази версия.",
       noAudio:"Гласовото управление е достъпно само при реално конфигуриран pipeline. Тук Assist предлага текстов чат.",
@@ -50,7 +50,7 @@
       managed:"Managed by Home Assistant Core / Supervisor",start:"Start",stop:"Stop",
       restart:"Restart",update:"Update",install:"Install",remove:"Remove",
       details:"Details",logs:"Logs",save:"Save",confirm:"Confirm",
-      backupCreate:"Create full backup",backupRestore:"Restore",backupCaution:"Manage recovery in Home Assistant backup settings.",
+      backupCreate:"Create full backup",backupRestore:"Restore",
       updateCaution:"Install signed STEVORA packages in Update Center.",
       systemReadOnly:"These are real system values. Network, disk, OS and role changes remain locked in this preview.",
       noAudio:"Voice functions require a configured backend voice pipeline. This Assist panel supports text chat.",
@@ -176,16 +176,6 @@
     q("#connection-label").textContent=t("awaiting");
     void setup.run();
   }
-  function startAuth(){
-    const nonce=uniqueID();
-    sessionStorage.setItem("stevora.oauth.state",nonce);
-    const target=new URL("/auth/authorize",location.origin);
-    target.searchParams.set("client_id",location.origin+"/");
-    target.searchParams.set("redirect_uri",location.origin+"/");
-    target.searchParams.set("state",nonce);
-    target.searchParams.set("stevora_lang",locale);
-    location.assign(target.toString());
-  }
   async function refreshIfNeeded(){
     if(!state.refresh)return;
     if(Date.now() > state.expires-60000)await exchange({grant_type:"refresh_token",refresh_token:state.refresh,client_id:location.origin+"/"});
@@ -213,9 +203,9 @@
           tryCall({type:"stevora/os/v1/manifest/subscribe"},null),
           subscribeAdaptive(ws),
         ]);
-        const saved=await tryCall({type:"frontend/get_user_data",key:"stevora_profile"},null);
+        const saved=await tryCall({type:"stevora/os/v1/profile/get"},null);
         if(ws!==state.ws)return;
-        if(["en","bg"].includes(saved?.value?.language))locale=saved.value.language;
+        if(["en","bg"].includes(saved?.language))locale=saved.language;
         await setup.run();
         return;
       }
@@ -329,31 +319,24 @@
             attributes:{unit_of_measurement:active.unit}}):null;
       };
       const advanced=row.advanced_child==="backlight";
-      const profile=()=>current()?(advanced?{controls:["toggle"]}:deviceProfile(target)||{}):null;
-      const technical=isTechnicalCapability(row);
+      const profile=()=>current()?deviceProfile(target)||{}:null;
+      const technical=!advanced&&isTechnicalCapability(row);
       const canControl=()=>{
         const capability=current();
-        if(state.ws!==socket||!state.connected||!capability||capability.read_only===true)return false;
-        if(advanced)return capability.advanced_child==="backlight" &&
-          capability.actions?.some(action=>action.id==="turn_on"||action.id==="turn_off");
-        return !isTechnicalCapability(capability)&&profile()?.layout!=="info"&&controllable(state.adaptiveStates.get(target));
-      };
-      const sendAdvanced=async payload=>{
-        const capability=current(),operation=capability?.actions?.find(action=>action.id===payload.service);
-        if(!canControl()||!operation)throw new Error(t("noActions"));
-        if(!confirm((operation.labels?.[locale]||operation.id)+" · "+(row.names?.[locale]||target)+"?"))return;
-        if(await submitExperienceAction(capability,operation))await loadData();
+        return state.ws===socket && state.connected && capability && capability.read_only!==true &&
+          !isTechnicalCapability(capability) && profile()?.layout!=="info" &&
+          controllable(state.adaptiveStates.get(target));
       };
       return {id:target,name:[row.names?.[locale]||info(entity()),
         row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
-        entity,profile,canControl,call:advanced?sendAdvanced:call,tr,temperatureUnit:state.temperatureUnit,
+        entity,profile,canControl,call,tr,temperatureUnit:state.temperatureUnit,
         observations:row.measurements,technical,
-        ...(row.classification?.category==="energy"&&!advanced?{panel:()=>energyControlPanel(current,entity,socket)}:{})};
+        ...(advanced||row.classification?.category==="energy"?{panel:()=>experienceControlPanel(current,entity,socket)}:{})};
     });
     openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
       members,tr,active:()=>state.connected&&state.ws===socket&&lookup().length>0});
   }
-  function energyControlPanel(current,entity,socket){
+  function experienceControlPanel(current,entity,socket){
     const content=document.createElement("div"),status=document.createElement("p"),form=document.createElement("div");
     const error=document.createElement("p");
     error.setAttribute("role","status");
@@ -371,7 +354,7 @@
         const fields=Object.entries(action.parameters||{});
         if(fields.length>1)continue;
         const [key,spec]=fields[0]||[];
-        if(spec&&!["enum","number","integer"].includes(spec.type))continue;
+        if(spec&&!["enum","number","integer","rgb"].includes(spec.type))continue;
         const row=document.createElement("form"),button=document.createElement("button");
         button.textContent=action.labels?.[locale]||action.id;
         let input;
@@ -381,6 +364,10 @@
           input=document.createElement(spec.type==="enum"?"select":"input");
           if(spec.type==="enum"){
             for(const value of spec.options||[])input.add(new Option(value,value));
+          }else if(spec.type==="rgb"){
+            input.type="color";
+            const rgb=snapshot.attributes?.rgb_color;
+            if(Array.isArray(rgb)&&rgb.length===3)input.value="#"+rgb.map(value=>value.toString(16).padStart(2,"0")).join("");
           }else{
             input.type="number";input.min=String(spec.min);input.max=String(spec.max);input.step=String(spec.step||"any");
           }
@@ -391,7 +378,10 @@
           event.preventDefault();
           const active=current(),operation=active?.actions?.find(candidate=>candidate.id===action.id);
           if(!state.connected||state.ws!==socket||!operation||state.deviceCommands.has(active.entity_id))return;
-          const value=input?(spec.type==="enum"?input.value:input.valueAsNumber):null;
+          let value=null;
+          if(spec?.type==="enum")value=input.value;
+          else if(spec?.type==="rgb")value=[1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
+          else if(input)value=input.valueAsNumber;
           const label=active.names?.[locale]||active.entity_id;
           if(!confirm(button.textContent+" · "+label+(input?" · "+value:"")+"?"))return;
           const id=active.entity_id;
@@ -1070,8 +1060,7 @@
        managementButton("wallPanels","Стенни панели","Wall Panel Manager")+
        managementButton("check","Провери конфигурацията","Check configuration")+managementButton("coreRestart","Рестартирай Core","Restart Core")+
        managementButton("coreUpdate","Обнови Core","Update Core")+managementButton("supervisorUpdate","Обнови Supervisor","Update Supervisor")+
-       managementButton("reboot","Рестарт на хоста","Reboot host")+managementButton("shutdown","Изключи хоста","Shut down host")+
-       coreSettings("/config/dashboard","Всички настройки на Core","All Core settings")+'</div></section>'+
+       managementButton("reboot","Рестарт на хоста","Reboot host")+managementButton("shutdown","Изключи хоста","Shut down host")+'</div></section>'+
        '<div class="alert">'+esc(t("updateCaution"))+'</div><div class="system-grid">'+(cards||empty())+'</div></div>';
   }
   function backupMetadata(record){
@@ -1097,20 +1086,17 @@
       job?.status==="submitted"?tr("Заявката е приета. Провери списъка с архиви.","Request accepted. Check the backup list."):
       job?.status==="failed"?tr("Създаването на архив не успя.","Backup creation failed."):"";
     return hdr(t("backups"),t("managed"))+
-    '<div class="alert">'+esc(t("backupCaution"))+' '+coreSettings("/config/backup","Архиви и възстановяване","Backups and restore")+'</div>'+
+    '<div class="actions">'+managementButton("restore","Възстанови от локален архив","Restore local backup")+'</div>'+
     '<p role="status">'+esc(jobLabel)+'</p>'+
     (last?'<p>'+esc(tr("Последен видим архив: ","Latest listed backup: ")+updateDate(last.date))+'</p>':"")+
     (state.backupError?'<p role="alert">'+esc(state.backupError)+'</p><button data-backup-retry>'+esc(t("tryAgain"))+'</button>':"")+
     '<section class="panel"><div class="section-head"><h2>'+esc(t("backups"))+'</h2><button type="button" data-safe-action="backup-full" '+(!state.connected||job?.status==="running"?'disabled':'')+'>'+esc(t("backupCreate"))+'</button></div>'+
     '<div class="cards">'+(records.map(a=>'<article class="device-card"><strong>'+esc(a.name||a.slug)+'</strong><small>'+esc(updateDate(a.date))+'</small><p>'+esc(backupMetadata(a))+'</p><small>'+esc(a.slug||"")+'</small></article>').join("")||empty())+'</div></section>';
   }
-  function coreSettings(path,bg,en){
-    return '<button data-core-settings="'+esc(path)+'">'+esc(tr(bg,en))+'</button>';
-  }
   function usersView(){
     const actions=managementButton("profile","Моят профил","My profile")+managementButton("password","Смяна на парола","Change password")+
       managementButton("issueToken","Генерирай дълготраен токен","Generate long-lived access token")+managementButton("revokeToken","Отмени токен","Revoke token")+
-      coreSettings("/profile/security","Сигурност и MFA","Security & MFA");
+      managementButton("mfa","Двуфакторна защита","Two-factor authentication");
     const profile=hdr(t("users"),state.currentUser?.name||"")+'<section class="panel"><div class="actions">'+actions+'</div></section>';
     if(!state.admin)return profile;
     const u=Array.isArray(state.userList)?state.userList:state.userList?.users||[];
@@ -1118,13 +1104,14 @@
     const renderUser=x=>'<article class="device-card"><strong>'+esc(x.name||"")+'</strong><p>'+
       esc(x.is_owner?tr("Собственик","Owner"):x.group_ids?.includes("system-admin")?tr("Администратор","Administrator"):
         x.group_ids?.includes("system-read-only")?tr("Само четене","Read only"):tr("Потребител","User"))+'</p></article>';
-    return profile+managementButton("accounts","Управление на акаунти","Manage accounts")+
+    return profile+'<div class="actions">'+managementButton("accounts","Управление на акаунти","Manage accounts")+
+      managementButton("newAccount","Нов акаунт","New account")+'</div>'+
     '<div class="cards">'+(people.map(renderUser).join("")||empty())+'</div>'+
     (internal.length?'<details class="panel"><summary>'+esc(tr("Системни акаунти","System accounts"))+
       '</summary><div class="cards">'+internal.map(renderUser).join("")+'</div></details>':"");
   }
   function assistView(){
-    const top=hdr("STEVORA Assist")+(state.admin?'<div class="actions">'+managementButton("assist","Настройки на асистентите","Assist Manager")+coreSettings("/config/voice-assistants/assistants","Гласови асистенти","Voice pipelines")+'</div>':"");
+    const top=hdr("STEVORA Assist")+(state.admin?'<div class="actions">'+managementButton("assist","Настройки на асистентите","Assist Manager")+managementButton("pipelines","Гласови асистенти","Voice pipelines")+'</div>':"");
     const pipeline=state.pipeline;
     const available=state.agent?[
       pipeline?.name,
@@ -1623,16 +1610,6 @@
   const management=createStevoraManagement({call,supervisor,rest:coreREST,tr,refresh:loadData,currentLanguage:()=>locale,
     report:notice, showResult:showTextModal, confirmNetwork,
     setLanguage:value=>{locale=value;sessionStorage.setItem("stevora.lang",value);}});
-  function openCoreSettings(path,label){
-    if(!["/config/dashboard","/config/backup","/config/voice-assistants/assistants","/profile/security"].includes(path))return;
-    const d=document.createElement("dialog");d.className="settings-frame details-dialog";
-    const header=document.createElement("header"),name=document.createElement("strong");
-    name.textContent="STEVORA · "+label;
-    const direct=document.createElement("a");direct.href=path;direct.target="_blank";direct.rel="noopener";direct.textContent=tr("Нов раздел","Open tab");
-    const close=document.createElement("button");close.textContent=tr("Затвори","Close");close.onclick=()=>d.close();
-    const frame=document.createElement("iframe");frame.title=label;frame.src=path;header.append(name,direct,close);d.append(header,frame);
-    d.onclose=()=>{d.remove();scheduleSync();};document.body.append(d);d.showModal();
-  }
   async function openFlow(handler,options=false){
     if(!state.admin)throw new Error(t("notAdmin"));
     const base="/api/config/config_entries/"+(options?"options/flow":"flow");
@@ -1829,7 +1806,6 @@
     if(btn.dataset.physicalDevice){try{openPhysicalDevice(btn.dataset.physicalDevice);}catch(e){notice(formatError(e),true);}return;}
     if(btn.dataset.memoryAction){await memoryAction(btn.dataset.memoryAction,btn.dataset.proposalId);return;}
     if(btn.dataset.management){try{await management.run(btn.dataset.management);}catch(e){notice(formatError(e),true);}return;}
-    if(btn.dataset.coreSettings){openCoreSettings(btn.dataset.coreSettings,btn.textContent);return;}
     if(btn.hasAttribute("data-voice")){try{await toggleVoice();}catch(e){notice(formatError(e),true);}return;}
     if(btn.hasAttribute("data-update-retry")){await refreshUpdateCenter();return;}
     if(btn.hasAttribute("data-presence-retry")){refreshPeople();return;}
@@ -1841,7 +1817,7 @@
       catch(e){notice(formatError(e),true);btn.disabled=false;}
       return;
     }
-    if(btn.id==="begin-auth"){startAuth();return}
+    if(btn.id==="begin-auth"){setup.signIn();return}
     if(btn.id==="logout"){resetSession();showLogin();return}
     if(btn.id==="lang-toggle"){
       locale=locale==="bg"?"en":"bg";sessionStorage.setItem("stevora.lang",locale);

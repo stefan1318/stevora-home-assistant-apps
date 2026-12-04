@@ -31,6 +31,7 @@ ACTION_LABELS = {
     "percentage": ("Speed", "Скорост"), "position": ("Position", "Позиция"),
     "volume": ("Volume", "Сила на звука"), "temperature": ("Setpoint", "Зададена температура"),
     "enable": ("Enable", "Включи"), "disable": ("Disable", "Изключи"),
+    "color": ("Color", "Цвят"), "color_temp": ("Color temperature", "Цветна температура"),
     "trigger": ("Run", "Изпълни"),
     "set_value": ("Set value", "Задай стойност"), "select_option": ("Apply mode", "Приложи режим"),
 }
@@ -84,7 +85,7 @@ MEASUREMENTS = {
 METADATA_ATTRIBUTES = frozenset({
     "device_class", "state_class", "unit_of_measurement", "supported_features",
     "supported_color_modes", "min_temp", "max_temp", "target_temp_step",
-    "min_color_temp_kelvin", "min", "max", "step", "options",
+    "min_color_temp_kelvin", "max_color_temp_kelvin", "min", "max", "step", "options",
     *(attribute for controls in OPTIONS.values() for _, attribute in controls.values()),
 })
 
@@ -108,7 +109,7 @@ def metadata_signature(state):
             tuple(key for key in MEASUREMENTS.get(domain, ()) if attrs.get(key) is not None))
 
 
-def action_specs(domain, controls, attrs, has_service):
+def action_specs(domain, controls, attrs, has_service, *, advanced=False):
     actions = []
 
     def add(action_id, service, parameters=None):
@@ -138,6 +139,13 @@ def action_specs(domain, controls, attrs, has_service):
         if control in controls:
             add(control, service, {field: {"type": "number" if upper == 1 else "integer",
                                            "min": 0, "max": upper}})
+    if domain == "light" and advanced:
+        if "color" in controls:
+            add("color", "turn_on", {"rgb_color": {"type": "rgb"}})
+        if "color_temp" in controls:
+            low, high = (attrs.get(key) for key in ("min_color_temp_kelvin", "max_color_temp_kelvin"))
+            if type(low) is int and type(high) is int and 0 < low <= high:
+                add("color_temp", "turn_on", {"color_temp_kelvin": {"type": "integer", "min": low, "max": high}})
     if domain == "number" and "set_value" in controls:
         lower, upper, step = (attrs.get(key) for key in ("min", "max", "step"))
         if all(number(value) for value in (lower, upper, step)) and lower < upper and step > 0:
@@ -168,6 +176,11 @@ def valid_parameters(parameters, schema):
         value = parameters[key]
         if field["type"] == "enum":
             if not isinstance(value, str) or value not in field["options"]:
+                return False
+        elif field["type"] == "rgb":
+            if not isinstance(value, list) or len(value) != 3 or any(
+                type(channel) is not int or not 0 <= channel <= 255 for channel in value
+            ):
                 return False
         elif (not number(value) or not field["min"] <= value <= field["max"]
               or (field["type"] == "integer" and type(value) is not int)):
@@ -222,7 +235,7 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
                 and (item["entity_category"] is None or advanced or
                      (explicit_energy and item["entity_category"] == "config"))
                 and item["layout"] != "info"):
-            actions = action_specs(domain, controls, attrs, has_service)
+            actions = action_specs(domain, controls, attrs, has_service, advanced=bool(advanced))
             if advanced or energy:
                 for action in actions:
                     action["confirmation_required"] = True

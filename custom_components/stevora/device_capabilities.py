@@ -32,7 +32,11 @@ def available_controls(entity_id, state=None, source_name=None):
     """Controls actually advertised by an HA state, never fabricated RGB/actions."""
     if is_backlight_entity(entity_id, source_name):
         return []
-    domain = entity_id.partition(".")[0]
+    return controls_for_domain(entity_id.partition(".")[0], state)
+
+
+def controls_for_domain(domain, state):
+    """Infer state-supported controls after the caller applies its entity policy."""
     if domain not in ALLOWED_CONTROLS:
         return []
     if domain in ("sensor", "binary_sensor"):

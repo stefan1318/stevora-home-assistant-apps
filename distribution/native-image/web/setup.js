@@ -187,5 +187,67 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
       throw new Error(tr("Непозната стъпка на Core","Unsupported Core step")+" · "+pending.join(", "));
     } catch(error) { report(screen.firstElementChild,error); }
   }
-  return {run};
+  function signIn() {
+    const box = card(tr("Вход в STEVORA","Sign in to STEVORA"),
+      tr("Влез с акаунта си за този дом.","Use your account for this home."));
+    const client = location.origin + "/";
+    const error = () => new Error(tr("Входът не е потвърден.","Sign-in was not confirmed."));
+    const request = async (path, data) => {
+      const response = await fetch(path, {
+        method: "POST", cache: "no-store", redirect: "error",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify(data),
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw error();
+      return response.json();
+    };
+    const fields = {
+      username: [tr("Потребителско име","Username"), {autocomplete:"username", autocapitalize:"none"}],
+      password: [tr("Парола","Password"), {type:"password", autocomplete:"current-password"}],
+      code: [tr("Код за потвърждение","Verification code"), {autocomplete:"one-time-code", inputMode:"numeric"}]
+    };
+    let flow;
+    const node = form(box, tr("Влез","Sign in"), async data => {
+      const input = Object.fromEntries(data);
+      node.reset();
+      if (!flow) {
+        flow = await request("/auth/login_flow", {
+          client_id: client, redirect_uri: client, handler: ["homeassistant", null]
+        });
+        if (!node.isConnected) return;
+        if (!valid(flow, ["username", "password"])) {
+          flow = undefined;
+          throw error();
+        }
+      }
+      const next = await request("/auth/login_flow/"+encodeURIComponent(flow.flow_id), {client_id:client, ...input});
+      if (!node.isConnected) return;
+      if (next.type === "create_entry" && typeof next.result === "string" && next.result) {
+        flow = undefined;
+        await authorize(next.result);
+        return;
+      }
+      if (!valid(next, ["code"]) && !valid(next, ["username", "password"])) {
+        flow = undefined;
+        draw(["username", "password"]);
+        throw error();
+      }
+      flow = next;
+      draw(next.data_schema.map(field => field.name));
+      box.querySelector("[role=alert]")?.remove();
+      if (Object.keys(next.errors || {}).length) throw error();
+    });
+    function valid(step, names) {
+      return step.type === "form" && typeof step.flow_id === "string" &&
+        step.data_schema?.length === names.length &&
+        names.every(name => step.data_schema.some(field => field.name === name));
+    }
+    function draw(names) {
+      node.querySelectorAll("label").forEach(label => label.remove());
+      for (const name of names) field(node,name,...fields[name]);
+    }
+    draw(["username", "password"]);
+    action(box,tr("Започни отначало","Start over"),signIn);
+  }
+  return {run, signIn};
 }
