@@ -206,6 +206,18 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Отвори","Open"));
   }
+  async function integrationSettings(entryId) {
+    const {config_entry:entry}=await call({type:"config_entries/get_single",entry_id:entryId});
+    editor(entry.title,[
+      field("title",l("Име на интеграцията","Integration name"),entry.title,"text",{required:true}),
+      field("pref_disable_new_entities",l("Изключвай новите обекти","Disable new entities"),entry.pref_disable_new_entities,"checkbox"),
+      field("pref_disable_polling",l("Изключи периодичното опресняване","Disable polling"),entry.pref_disable_polling,"checkbox")
+    ],async values=>{
+      const result=await call({type:"config_entries/update",entry_id:entryId,...values,title:values.title.trim()});
+      if(result.require_restart)report(l("В сила след рестарт на Core.","Takes effect after Core restart."));
+      await refresh();
+    });
+  }
   async function general(){
     const c=await call({type:"get_config"});
     const specs=[
@@ -544,5 +556,5 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       showResult(l("Проверка на конфигурацията","Configuration check"),
         [s.result,s.errors,s.warnings].filter(Boolean).map(value=>typeof value==="string"?value:JSON.stringify(value,null,2)).join("\n"));
     }};
-  return {closeAll,exportBackup,run:action=>actions[action]?actions[action]():host(action)};
+  return {closeAll,exportBackup,integrationSettings,run:action=>actions[action]?actions[action]():host(action)};
 }
