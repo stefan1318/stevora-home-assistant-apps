@@ -191,7 +191,8 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
     controllable = set(scoped["controllable_entities"])
     capabilities, grouped = [], defaultdict(list)
     primary_devices = {(item["device_id"], item["area_id"]) for item in scoped["entities"]
-                       if item["device_id"] and item["entity_category"] is None}
+                       if item["device_id"] and item["entity_category"] is None
+                       and not item.get("advanced_child")}
     for item in scoped["entities"]:
         advanced = item.get("advanced_child")
         if advanced and (item["device_id"], item["area_id"]) not in primary_devices:
