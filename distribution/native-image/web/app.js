@@ -919,7 +919,21 @@
     if(!state.admin)return hdr(t("integrations"))+empty(t("notAdmin"));
     const entries=Array.isArray(state.configEntries)?state.configEntries:[];
     return hdr(t("integrations"),t("integrationsNote"))+'<div class="metrics">'+stat(t("installed"),entries.length)+'</div><div class="filters"><input data-search type="search" aria-label="'+esc(tr("Търсене","Search"))+'" placeholder="'+esc(t("search"))+'" value="'+esc(state.filter)+'"></div><div class="cards">'+
-    (entries.filter(e=>matches(e.title+" "+e.domain)).map(e=>'<article class="device-card"><strong>'+esc(e.title||e.domain)+'</strong><small>'+esc(e.domain||"")+'</small><p>'+esc(e.state||"")+'</p><div class="actions"><button data-entry="'+esc(e.entry_id)+'" data-entry-action="details">'+esc(t("details"))+'</button>'+(e.supports_reconfigure?'<button data-reconfigure="'+esc(e.entry_id)+'">'+esc(tr("Преконфигурирай","Reconfigure"))+'</button>':'')+(e.supports_options?'<button data-options="'+esc(e.entry_id)+'">'+esc(tr("Настройки","Configure"))+'</button>':'')+'</div></article>').join("")||empty())+'</div>'+
+    (entries.filter(e=>matches(e.title+" "+e.domain)).map(e=>{
+      const id=esc(e.entry_id);
+      const lifecycle=(action,bg,en)=>'<button data-entry="'+id+'" data-entry-action="'+action+'">'+esc(tr(bg,en))+'</button>';
+      return '<article class="device-card"><strong>'+esc(e.title||e.domain)+'</strong><small>'+
+        esc(e.domain||"")+'</small><p>'+esc(e.state||"")+'</p><div class="actions">'+
+        lifecycle("settings","Основни настройки","Entry settings")+
+        (e.supports_reconfigure?'<button data-reconfigure="'+id+'">'+esc(tr("Преконфигурирай","Reconfigure"))+'</button>':'')+
+        (e.supports_options?'<button data-options="'+id+'">'+esc(tr("Настройки","Configure"))+'</button>':'')+
+        (e.num_subentries||Object.keys(e.supported_subentry_types||{}).length?
+          lifecycle("subentries","Подзаписи","Subentries"):"")+
+        (!e.disabled_by&&e.supports_unload?lifecycle("reload","Презареди","Reload"):"")+
+        (e.disabled_by==="user"?lifecycle("enable","Включи","Enable"):
+          !e.disabled_by?lifecycle("disable","Изключи","Disable"):"")+
+        lifecycle("remove","Премахни","Remove")+'</div></article>';
+    }).join("")||empty())+'</div>'+
     (state.integrationFlows?.length?'<section class="panel"><h2>'+esc(tr("Изчакващи настройки","Pending setup"))+'</h2>'+
       state.integrationFlows.map(flow=>'<button data-resume-flow="'+esc(flow.flow_id)+'">'+
         esc([flow.handler,flow.context?.source,flow.context?.title_placeholders?.name].filter(Boolean).join(" · "))+'</button>').join("")+'</section>':"")+
@@ -1619,16 +1633,68 @@
   const management=createStevoraManagement({call,supervisor,rest:coreREST,tr,refresh:loadData,currentLanguage:()=>locale,
     report:notice, showResult:showTextModal, confirmNetwork, refreshBackups:async()=>{await loadAdmin("backups");renderContent();},
     setLanguage:value=>{locale=value;sessionStorage.setItem("stevora.lang",value);}});
-  async function openFlow(handler,{options=false,entryId,flowId}={}){
+  async function openFlow(handler,{options=false,entryId,flowId,subentryId}={}){
     if(!state.admin)throw new Error(t("notAdmin"));
-    const base="/api/config/config_entries/"+(options?"options/flow":"flow");
+    const subentry=Array.isArray(handler);
+    const base="/api/config/config_entries/"+(subentry?"subentries/flow":options?"options/flow":"flow");
     const initial=flowId?await coreREST(base+"/"+encodeURIComponent(flowId)):
-      await coreREST(base,"POST",{handler,...(entryId?{entry_id:entryId}:{})});
-    await stevoraFlow({base,initial,title:options?t("details"):handler,request:coreREST,translate:tr,
+      await coreREST(base,"POST",{handler,...(entryId?{entry_id:entryId}:{}),...(subentryId?{subentry_id:subentryId}:{})});
+    await stevoraFlow({base,initial,title:subentry?handler[1]:options?t("details"):handler,request:coreREST,translate:tr,
       finished:async result=>{
         notice(result.type==="abort"?String(result.reason):t("save"),result.type==="abort");
         await loadAdmin("integrations");renderContent();
       }});
+  }
+  async function integrationSubentries(entry) {
+    const types=entry.supported_subentry_types||{};
+    const rows=await call({type:"config_entries/subentries/list",entry_id:entry.entry_id});
+    const dialog=document.createElement("dialog");
+    dialog.className="details-dialog";
+    const title=document.createElement("h2");
+    title.textContent=entry.title+" · "+tr("Подзаписи","Subentries");
+    const error=document.createElement("p");
+    error.setAttribute("role","alert");
+    dialog.append(title);
+    function button(container,label,run) {
+      const element=document.createElement("button");
+      element.type="button";element.textContent=label;
+      element.onclick=async()=>{
+        element.disabled=true;
+        try{await run();}
+        catch(e){
+          if(dialog.open)error.textContent=formatError(e);
+          else notice(formatError(e),true);
+        }
+        finally{element.disabled=false;}
+      };
+      container.append(element);
+    }
+    const start=async(type,subentryId)=>{
+      await openFlow([entry.entry_id,type],{subentryId});
+      dialog.close();
+    };
+    for(const type of Object.keys(types)){
+      button(dialog,tr("Добави ","Add ")+type,()=>start(type));
+    }
+    for(const row of rows){
+      const section=document.createElement("section"),label=document.createElement("h3");
+      label.textContent=row.title;
+      section.append(label);
+      if(types[row.subentry_type]?.supports_reconfigure){
+        button(section,tr("Преконфигурирай","Reconfigure"),()=>start(row.subentry_type,row.subentry_id));
+      }
+      button(section,tr("Премахни","Remove"),async()=>{
+        if(!confirm(tr("Премахни ","Remove ")+row.title+"?"))return;
+        await call({type:"config_entries/subentries/delete",entry_id:entry.entry_id,subentry_id:row.subentry_id});
+        section.remove();
+        await loadAdmin("integrations");renderContent();
+      });
+      dialog.append(section);
+    }
+    dialog.append(error);
+    button(dialog,tr("Затвори","Close"),()=>dialog.close());
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    document.body.append(dialog);dialog.showModal();
   }
   async function editAutomation(entityId){
     if(!state.admin)throw new Error(t("notAdmin"));
@@ -1899,10 +1965,37 @@
       return;
     }
     if(btn.dataset.options){try{await openFlow(btn.dataset.options,{options:true})}catch(e){notice(formatError(e),true)}return;}
-    const entry=btn.getAttribute("data-entry");
-    if(entry){
-      const value=state.configEntries.find(x=>x.entry_id===entry);
-      if(value)showTextModal(value.title,[tr("Интеграция","Integration")+": "+(value.title||""),tr("Състояние","Status")+": "+consumerState(value.state,tr)].join("\n"));
+    if(btn.dataset.entry){
+      const entry=state.configEntries.find(item=>item.entry_id===btn.dataset.entry);
+      if(!entry||!state.admin)return;
+      const action=btn.dataset.entryAction;
+      btn.disabled=true;
+      try{
+        if(action==="settings"){
+          await management.integrationSettings(entry.entry_id);
+          return;
+        }
+        if(action==="subentries"){
+          await integrationSubentries(entry);
+          return;
+        }
+        const path="/api/config/config_entries/entry/"+encodeURIComponent(entry.entry_id);
+        let result;
+        if(action==="reload")result=await coreREST(path+"/reload","POST");
+        if(action==="disable"||action==="enable"){
+          if(action==="disable"&&!confirm(tr("Изключи интеграцията ","Disable integration ")+entry.title+"?"))return;
+          result=await call({type:"config_entries/disable",entry_id:entry.entry_id,
+            disabled_by:action==="disable"?"user":null});
+        }
+        if(action==="remove"){
+          if(!confirm(tr("Премахни интеграцията и нейната конфигурация: ",
+            "Remove this integration and its configuration: ")+entry.title+"?"))return;
+          result=await coreREST(path,"DELETE");
+        }
+        if(result?.require_restart)notice(tr("В сила след рестарт на Core.","Takes effect after Core restart."));
+        await loadAdmin("integrations");renderContent();
+      }catch(error){notice(formatError(error),true);}
+      finally{btn.disabled=false;}
       return;
     }
     if(btn.getAttribute("data-safe-action")==="backup-full"){

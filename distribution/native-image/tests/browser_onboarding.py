@@ -17,6 +17,8 @@ with sync_playwright() as pw:
  transport={}
  writes=[]
  apps={'fail':False,'installed':[{'name':'Terminal','slug':'test_terminal','state':'started','ingress':True}]}
+ entry={'entry_id':'test-id','domain':'test_entry','title':'Example','supports_reconfigure':True,
+        'supports_unload':True,'supports_options':True,'supported_subentry_types':{'service':{}}}
  device={"entity_id":"light.test","name":"Desk lamp","area_id":"desk","available_controls":["brightness","toggle"],"controls":["brightness"]}
  failed=[True]
  def route(r):
@@ -39,6 +41,16 @@ with sync_playwright() as pw:
    assert req.method=='POST' and req.headers.get('authorization')=='Bearer mock-access'
    writes.append(req.post_data_json)
    return reply({'result':'ok'})
+  if path=='/api/config/config_entries/entry/test-id/reload':
+   assert req.method=='POST'
+   return reply({'require_restart':True})
+  if path.startswith(('/api/config/config_entries/subentries/flow','/api/config/config_entries/options/flow')):
+   if path.endswith('/flow'):
+    expected=['test-id','service'] if '/subentries/' in path else 'test-id'
+    assert req.post_data_json=={'handler':expected}
+    return reply({'type':'form','flow_id':'extra-step','data_schema':[{'name':'alias','required':True}]})
+   writes.append(req.post_data_json)
+   return reply({'type':'create_entry'})
   if path.startswith('/api/config/config_entries/flow'):
    if req.method=='POST' and path.endswith('/flow'):
     assert req.post_data_json=={'handler':'test_entry','entry_id':'test-id'}
@@ -92,7 +104,14 @@ with sync_playwright() as pw:
    vals['automation/config']={'config':{'id':'test-automation','alias':'Evening routine',
                                         'triggers':[{'trigger':'time','at':'19:30:00'}],
                                         'actions':[{'delay':'00:00:15'}],'mode':'queued'}}
-   vals['config_entries/get']=[{'entry_id':'test-id','domain':'test_entry','title':'Example','supports_reconfigure':True}]
+   if typ=='config_entries/update':
+    entry['title']=m['title']
+   if typ=='config_entries/disable':
+    entry['disabled_by']=m['disabled_by']
+   vals['config_entries/get']=[entry]
+   vals['config_entries/get_single']={'config_entry':entry}
+   vals['config_entries/update']={'config_entry':entry,'require_restart':False}
+   vals['config_entries/disable']={'require_restart':False}
    vals['config_entries/flow/progress']=[{'flow_id':'reauth','handler':'test_entry','context':{'source':'reauth'}}]
    vals['backup/config/info']={'config':{'schedule':{'recurrence':'never','days':[],'time':None},
                                        'create_backup':{'agent_ids':['hassio.local']}}}
@@ -234,6 +253,28 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Confirm',exact=True).click()
  expect(page.get_by_role('dialog')).to_have_count(0)
  assert writes[-2:]==[{'host':'example.test'},{'pin':'1234'}],writes
+ page.get_by_role('button',name='Entry settings').click()
+ page.get_by_label('Integration name').fill('Renamed integration')
+ page.get_by_label('Disable polling').check()
+ page.get_by_role('button',name='Save',exact=True).click()
+ expect(page.get_by_text('Renamed integration',exact=True)).to_be_visible()
+ assert any(m['type']=='config_entries/update' and m['pref_disable_polling'] for m in events)
+ page.get_by_role('button',name='Reload',exact=True).click()
+ expect(page.get_by_text('Takes effect after Core restart.')).to_be_visible()
+ page.once('dialog',lambda dialog:dialog.accept())
+ page.get_by_role('button',name='Disable',exact=True).click()
+ page.get_by_role('button',name='Enable',exact=True).click()
+ expect(page.get_by_role('button',name='Disable',exact=True)).to_be_visible()
+ page.get_by_role('button',name='Configure',exact=True).click()
+ page.get_by_label('alias').fill('Options value')
+ page.get_by_role('button',name='Confirm',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ page.get_by_role('button',name='Subentries').click()
+ page.get_by_role('button',name='Add service').click()
+ page.get_by_label('alias').fill('New service')
+ page.get_by_role('button',name='Confirm',exact=True).click()
+ expect(page.get_by_role('dialog')).to_have_count(0)
+ assert writes[-2:]==[{'alias':'Options value'},{'alias':'New service'}],writes
  page.locator('[data-view="users"]').click()
  page.get_by_role('button',name='Two-factor authentication').click()
  page.get_by_role('button',name='Continue',exact=True).click()
@@ -361,5 +402,5 @@ with sync_playwright() as pw:
  assert mobile_requests[2]['multi_factor_auth_module']=='totp'
  assert mobile_requests[3]['code']=='000000'
  assert not blocked,blocked
- print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and ingress, native login BG/EN with MFA, local restore request, TOTP enrollment, account creation, pipeline creation, automation JSON round-trip, reconfigure and reauth, backup import/export/schedule and mobile PKCE/MFA requests')
+ print('PASS: Core unavailable, owner validation and creation, token exchange, authenticated resume, home configuration, privacy choice, manifest, home, Apps reconnect and ingress, native login BG/EN with MFA, local restore request, TOTP enrollment, account creation, pipeline creation, automation JSON round-trip, map selection and country, reconfigure and reauth, entry settings, reload, disable/enable, options and subentry setup, backup import/export/schedule and mobile PKCE/MFA requests')
  browser.close()
