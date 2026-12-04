@@ -115,19 +115,24 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
     const node = form(box,tr("Запази дома","Save home"),async data => {
       await call({type:"config/core/update",location_name:data.get("home").trim(),
         time_zone:data.get("timezone").trim(),latitude:Number(data.get("latitude")),
-        longitude:Number(data.get("longitude")),language:language(),unit_system:data.get("units")});
+        longitude:Number(data.get("longitude")),language:language(),unit_system:data.get("units"),
+        ...(data.get("country") ? {country:data.get("country").trim().toUpperCase()} : {})});
       await post("core_config",{}); await run();
     });
     field(node,"home",tr("Име на дома","Home name"),{value:config.location_name || ""});
     field(node,"timezone",tr("Часова зона","Time zone"),{value:Intl.DateTimeFormat().resolvedOptions().timeZone || config.time_zone});
-    field(node,"latitude",tr("Ширина","Latitude"),{type:"number",step:"any",min:-90,max:90,value:config.latitude ?? ""});
-    field(node,"longitude",tr("Дължина","Longitude"),{type:"number",step:"any",min:-180,max:180,value:config.longitude ?? ""});
+    const latitude = field(node,"latitude",tr("Ширина","Latitude"),{type:"number",step:"any",min:-90,max:90,value:config.latitude ?? ""});
+    const longitude = field(node,"longitude",tr("Дължина","Longitude"),{type:"number",step:"any",min:-180,max:180,value:config.longitude ?? ""});
+    field(node,"country",tr("Държава (двубуквен код)","Country (two-letter code)"),
+      {value:config.country || "",required:false,pattern:"[A-Za-z]{2}",maxLength:2,autocapitalize:"characters"});
     const label=element("label",tr("Мерни единици","Units"));
     const units=element("select"); units.name="units";
     units.add(new Option(tr("Метрични","Metric"),"metric"));
     units.add(new Option(tr("Американски","US customary"),"us_customary"));
     units.value=config.unit_system?.length==="mi"?"us_customary":"metric";
     label.append(units); node.insertBefore(label,node.lastElementChild);
+    addHomeLocationMap(node,latitude,longitude,tr);
+    node.append(node.querySelector("button[type=submit]"));
   }
   async function run() {
     const generation = ++page;
