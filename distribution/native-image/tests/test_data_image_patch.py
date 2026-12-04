@@ -42,6 +42,21 @@ class TestDataImagePatch(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already installed"):
                 MODULE.patch(filename)
 
+    def test_imports_pinned_full_core_and_seeds_supervisor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            script = directory / "create-data-partition.sh"
+            script.write_text(BASE.replace("set -e", f"set -e\n{MODULE.DATA_CAPACITY}"))
+            makefile = directory / "hassio.mk"
+            makefile.write_text(f"curl -fsS https://example.test/version.json | {MODULE.LANDING_PAGE}\n")
+            MODULE.patch(script, makefile)
+            self.assertIn(f'.core = "{MODULE.CORE_VERSION}"', makefile.read_text())
+            self.assertNotIn(MODULE.LANDING_PAGE, makefile.read_text())
+            patched = script.read_text()
+            self.assertIn('truncate --size="4096M"', patched)
+            self.assertIn('version: .core, port: 8123, ssl: false', patched)
+            subprocess.run(["bash", "-n", str(script)], check=True)
+
     def test_refuses_unknown_upstream_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             filename = Path(tmp) / "create-data-partition.sh"
