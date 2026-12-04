@@ -103,7 +103,8 @@ func newRouter(staticRoot string,core *url.URL) http.Handler {
    _,_=io.WriteString(w,`{"service":"stevora-native","status":"ready","backend_auth":"home-assistant-core"}`)
    return
   }
-  if isCorePath(r.URL.Path){
+  mobileOAuth:=r.Method==http.MethodGet && r.URL.Path=="/auth/authorize" && isNativeMobileOAuth(r.URL.Query())
+  if !mobileOAuth && isCorePath(r.URL.Path){
    if strings.HasPrefix(r.URL.Path,"/config/") || strings.HasPrefix(r.URL.Path,"/profile/") || strings.HasPrefix(r.URL.Path,"/auth/"){
     w.Header().Set("X-Frame-Options","SAMEORIGIN")
    }
@@ -116,7 +117,7 @@ func newRouter(staticRoot string,core *url.URL) http.Handler {
     return
   }
   file:=path.Clean("/"+r.URL.Path)
-  if strings.HasSuffix(file,"/") || file=="/" {file="/index.html"}
+  if mobileOAuth || strings.HasSuffix(file,"/") || file=="/" {file="/index.html"}
   abs:=filepath.Join(staticRoot,filepath.FromSlash(strings.TrimPrefix(file,"/")))
   st,err:=os.Stat(abs)
   if err!=nil || st.IsDir() {

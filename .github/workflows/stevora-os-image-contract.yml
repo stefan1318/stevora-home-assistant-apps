@@ -52,7 +52,14 @@ jobs:
         run: |
           python -m pip install playwright==1.56.0
           python distribution/native-image/tests/browser_adaptive_renderer.py
-          python distribution/native-image/tests/browser_onboarding.py
+          STEVORA_PLAN_A_VISUAL="$RUNNER_TEMP/stevora-visual" python distribution/native-image/tests/browser_onboarding.py
+          python distribution/native-image/tests/browser_flows.py
+      - name: Save native UI review screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-ui-review
+          path: ${{ runner.temp }}/stevora-visual/
+          if-no-files-found: error
       - name: Explicitly prevent fake release artifact
         run: |
           python - <<'PY'

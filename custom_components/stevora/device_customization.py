@@ -1,7 +1,7 @@
 """Validated presentation-only device customization for portable STEVORA installations.
 
 No profile grants Home Assistant service permissions or writes to HA registries.
-Backlight controls are forbidden irrespective of client input.
+Backlights use a separate nested capability contract.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ ALLOWED_CONTROLS = {
     "sensor": frozenset(),
     "binary_sensor": frozenset(),
 }
-# User policy: all lamp backlights remain ON and must never be exposed as controls.
+# Keep backlights out of the standalone device controls.
 FORBIDDEN_CONTROL_TERMS = ("backlight", "back light", "подсвет")
 
 
@@ -46,6 +46,22 @@ def is_registered_backlight(entity):
     )
 
 
+def is_backlight_candidate(entity):
+    return (
+        entity.entity_id.partition(".")[0] in {"light", "switch"}
+        and is_backlight_entity(entity.entity_id, entity.name, entity.original_name)
+    )
+
+
+def is_physical_parent(entity):
+    return (
+        bool(getattr(entity, "device_id", None))
+        and getattr(entity, "entity_category", None) is None
+        and not entity.hidden_by and not entity.disabled_by
+        and not is_backlight_entity(entity.entity_id, entity.name, entity.original_name)
+    )
+
+
 def permitted_controls(entity_id, supported_features=0, attributes=None, source_name=None):
     """Conservative domain-level options; HA enforces capabilities at action time.
 
@@ -61,8 +77,11 @@ def permitted_controls(entity_id, supported_features=0, attributes=None, source_
 def validate_profile(entity_id, profile, valid_areas):
     if not isinstance(profile, dict):
         return "Profile must be an object"
-    if set(profile) - {"name", "icon", "layout", "controls", "area_id", "user_ids", "display_category"}:
+    if set(profile) - {"name", "icon", "layout", "controls", "area_id", "user_ids", "display_category", "backlight_parent"}:
         return "Unsupported profile field"
+    parent = profile.get("backlight_parent")
+    if parent is not None and (not isinstance(parent, str) or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", parent)):
+        return "Invalid parent entity"
     name = profile.get("name", "")
     icon = profile.get("icon", "")
     layout = profile.get("layout", "compact")
@@ -98,6 +117,8 @@ def normalize_profile(profile):
         "area_id": profile.get("area_id"),
         "user_ids": list(profile.get("user_ids", [])),
     }
+    if profile.get("backlight_parent"):
+        result["backlight_parent"] = profile["backlight_parent"]
     # Absent controls uses defaults; an explicit [] remains information-only.
     if "controls" in profile:
         result["controls"] = list(profile["controls"])

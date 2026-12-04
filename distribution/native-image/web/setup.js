@@ -187,10 +187,10 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
       throw new Error(tr("Непозната стъпка на Core","Unsupported Core step")+" · "+pending.join(", "));
     } catch(error) { report(screen.firstElementChild,error); }
   }
-  function signIn() {
+  function signIn(oauth) {
     const box = card(tr("Вход в STEVORA","Sign in to STEVORA"),
       tr("Влез с акаунта си за този дом.","Use your account for this home."));
-    const client = location.origin + "/";
+    const client = oauth?.client_id ?? location.origin + "/";
     const error = () => new Error(tr("Входът не е потвърден.","Sign-in was not confirmed."));
     const request = async (path, data) => {
       const response = await fetch(path, {
@@ -212,7 +212,8 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
       node.reset();
       if (!flow) {
         flow = await request("/auth/login_flow", {
-          client_id: client, redirect_uri: client, handler: ["homeassistant", null]
+          client_id: client, redirect_uri: oauth?.redirect_uri ?? client, handler: ["homeassistant", null],
+          ...(oauth?.code_challenge?{code_challenge:oauth.code_challenge,code_challenge_method:oauth.code_challenge_method}:{})
         });
         if (!node.isConnected) return;
         if (!valid(flow, ["username", "password"])) {
@@ -224,16 +225,23 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
       if (!node.isConnected) return;
       if (next.type === "create_entry" && typeof next.result === "string" && next.result) {
         flow = undefined;
-        await authorize(next.result);
+        if(oauth){
+          const callback=new URL(oauth.redirect_uri);
+          callback.searchParams.set("code",next.result);
+          if(oauth.state!==undefined)callback.searchParams.set("state",oauth.state);
+          location.replace(callback.href);
+        }else await authorize(next.result);
         return;
       }
-      if (!valid(next, ["code"]) && !valid(next, ["username", "password"])) {
+      const methods=next.data_schema?.find(field=>field.name==="multi_factor_auth_module")?.options;
+      const selectMethod=valid(next,["multi_factor_auth_module"])&&Array.isArray(methods)&&methods.length;
+      if (!selectMethod && !valid(next, ["code"]) && !valid(next, ["username", "password"])) {
         flow = undefined;
         draw(["username", "password"]);
         throw error();
       }
       flow = next;
-      draw(next.data_schema.map(field => field.name));
+      draw(next.data_schema.map(field => field.name),selectMethod?methods:undefined);
       box.querySelector("[role=alert]")?.remove();
       if (Object.keys(next.errors || {}).length) throw error();
     });
@@ -242,12 +250,19 @@ function createStevoraSetup({screen, language, call, post, authorize, enter, aut
         step.data_schema?.length === names.length &&
         names.every(name => step.data_schema.some(field => field.name === name));
     }
-    function draw(names) {
+    function draw(names, methods) {
       node.querySelectorAll("label").forEach(label => label.remove());
-      for (const name of names) field(node,name,...fields[name]);
+      if(methods){
+        const label=element("label",tr("Метод за потвърждение","Verification method"));
+        const select=element("select");
+        select.name="multi_factor_auth_module";
+        for(const [id,title] of methods)select.add(new Option(title,id));
+        label.append(select);
+        node.insertBefore(label,node.lastElementChild);
+      }else for (const name of names) field(node,name,...fields[name]);
     }
     draw(["username", "password"]);
-    action(box,tr("Започни отначало","Start over"),signIn);
+    action(box,tr("Започни отначало","Start over"),()=>signIn(oauth));
   }
   return {run, signIn};
 }

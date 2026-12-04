@@ -8,7 +8,7 @@ from homeassistant.helpers import entity_registry, area_registry
 from .admin_managers import require_admin
 from .assistant_manager import available_pipelines, validate_assistant_settings, resolve_pipeline
 from .discovery import build_manifest
-from .device_customization import validate_profile, normalize_profile, is_backlight_entity, is_registered_backlight
+from .device_customization import validate_profile, normalize_profile, is_backlight_entity, is_registered_backlight, is_backlight_candidate, is_physical_parent
 from .device_capabilities import available_controls
 
 
@@ -54,6 +54,8 @@ async def rooms_get(hass, connection, msg):
             continue
         inventory.append({
             "entity_id": entity.entity_id,
+            "backlight_candidate": is_backlight_candidate(entity),
+            "physical_parent": is_physical_parent(entity),
             "name": entity.name or entity.original_name or entity.entity_id,
             "included": entity.entity_id in included,
             "reason": reasons.get(entity.entity_id, "unknown"),
@@ -211,6 +213,12 @@ async def devices_update(hass, connection, msg):
             continue
         error = validate_profile(entity_id, profile, valid_areas)
         original = registry.entities[entity_id]
+        parent_id = profile.get("backlight_parent")
+        if not error and parent_id:
+            parent = registry.entities.get(parent_id)
+            if (not is_backlight_candidate(original) or original.hidden_by or original.disabled_by
+                    or parent is None or not is_physical_parent(parent)):
+                error = "Expected an enabled backlight and a physical parent"
         if profile.get("controls") and is_backlight_entity(
             entity_id, original.name, original.original_name
         ):

@@ -12,7 +12,7 @@ function profileGlyph(icon) {
 "use strict";
 
 // Core and Supervisor authorize every operation using the active user's connection.
-function createStevoraManagement({call, supervisor, rest, tr, refresh, setLanguage, currentLanguage, report=()=>{}, showResult=()=>{}, confirmNetwork}) {
+function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBackups, setLanguage, currentLanguage, report=()=>{}, showResult=()=>{}, confirmNetwork}) {
   const l = tr;
   const pick = (key,label,options,value) => ({key,label,options,value});
   const field = (key,label,value="",type="text",extra={}) => ({key,label,value,type,...extra});
@@ -45,10 +45,10 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
       const input=document.createElement(spec.options?"select":"input");
       if (spec.options) for (const [id,name] of spec.options) input.add(new Option(name,id));
       else input.type=spec.type||"text";
-      for (const k of ["min","max","step","required","maxLength","autocomplete","pattern"]) if (spec[k]!==undefined) input[k]=spec[k];
+      for (const k of ["min","max","step","required","maxLength","autocomplete","pattern","accept"]) if (spec[k]!==undefined) input[k]=spec[k];
       if(input.type==="checkbox") input.checked=Boolean(spec.value);else input.value=spec.value??"";
       label.append(input);form.append(label);
-      readers.push(data=>{data[spec.key]=input.type==="checkbox"?input.checked:input.type==="number"?input.valueAsNumber:input.value;});
+      readers.push(data=>{data[spec.key]=input.type==="file"?input.files[0]:input.type==="checkbox"?input.checked:input.type==="number"?input.valueAsNumber:input.value;});
     }
     const submit=document.createElement("button"),cancel=document.createElement("button");
     submit.textContent=submitLabel;cancel.textContent=l("Затвори","Close");cancel.type="button";cancel.onclick=()=>d.close();
@@ -92,6 +92,19 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
     editor(l("Управление на устройства","Device Manager"),[pick("id",l("Устройство","Device"),s.entities.map(x=>[x.entity_id,x.name+" · "+x.entity_id]),s.entities[0]?.entity_id)],({id})=>{
       const e=s.entities.find(x=>x.entity_id===id);if(!e)throw Error(l("Няма устройства","No devices"));
       const p=s.device_profiles[id]||{}, available=e.available_controls||[];
+      if(e.backlight_candidate){
+        const parents=s.entities.filter(item=>item.physical_parent)
+          .map(item=>[item.entity_id,item.name+" · "+item.entity_id]);
+        if(p.backlight_parent&&!parents.some(([key])=>key===p.backlight_parent))
+          parents.push([p.backlight_parent,p.backlight_parent+" · "+l("недостъпно","unavailable")]);
+        return editor(e.name,[
+          pick("parent",l("Родителско физическо устройство","Parent physical device"),[inherit(),...parents],p.backlight_parent||"")
+        ],async ({parent})=>{
+          await call({type:"stevora/admin/devices/update",expected_revision:s.revision,
+            profiles:{[id]:{...p,backlight_parent:parent||null}}});
+          await refresh();
+        });
+      }
       editor(e.name,[
         field("name",l("Име в STEVORA","STEVORA name"),p.name,"text",{maxLength:80}),
         pick("area_id",l("Помещение","Room"),[inherit(),...entries(s.rooms.filter(x=>x.id!=="__stevora_unassigned__"))],p.area_id||""),
@@ -269,6 +282,61 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
     editor(l("Отмяна на токен","Revoke token"),[pick("id",l("Токен","Token"),tokens.map(x=>[x.id,x.client_name]),tokens[0].id)],async({id})=>{
       if(confirm(l("Отмени достъпа с този токен?","Revoke access with this token?")))await call({type:"auth/delete_refresh_token",refresh_token_id:id});
     },l("Отмени достъпа","Revoke access"));
+  }
+  const backupAgent="hassio.local";
+  async function importBackup(){
+    editor(l("Внеси локален архив","Import local backup"),[
+      field("file",l("Архив (.tar)","Backup (.tar)"),"","file",{required:true,accept:".tar"})
+    ],async ({file})=>{
+      const data=new FormData();
+      data.append("file",file);
+      const result=await rest("/api/backup/upload?agent_id="+backupAgent,"POST",data);
+      if(!result?.backup_id)throw Error(l("Вносът не е потвърден.","Import was not confirmed."));
+      report(l("Архивът е внесен.","Backup imported."));
+      await refreshBackups();
+    },l("Внеси","Import"));
+  }
+  async function exportBackup(id){
+    if(!/^[a-f0-9]{8}$/.test(id))throw Error("Invalid backup ID");
+    const path="/api/backup/download/"+id+"?agent_id="+backupAgent;
+    const signed=await call({type:"auth/sign_path",path,expires:30});
+    const url=new URL(signed.path,location.origin);
+    if(url.origin!==location.origin||url.pathname!==path.split("?")[0])throw Error("Invalid download URL");
+    const link=document.createElement("a");
+    link.href=url.href;
+    link.referrerPolicy="no-referrer";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+  async function backupSchedule(){
+    const {config}=await call({type:"backup/config/info"});
+    const {schedule}=config;
+    const days=[
+      ["mon",l("Понеделник","Monday")],["tue",l("Вторник","Tuesday")],["wed",l("Сряда","Wednesday")],
+      ["thu",l("Четвъртък","Thursday")],["fri",l("Петък","Friday")],["sat",l("Събота","Saturday")],
+      ["sun",l("Неделя","Sunday")]
+    ];
+    editor(l("График на архивите","Backup schedule"),[
+      pick("recurrence",l("Честота","Frequency"),[
+        ["never",l("Изключен","Disabled")],["daily",l("Всеки ден","Daily")],
+        ["custom_days",l("Избрани дни","Selected days")]
+      ],schedule.recurrence),
+      field("time",l("Час на системата","System local time"),schedule.time?.slice(0,5),"time"),
+      ...days.map(([day,name])=>field(day,name,schedule.days?.includes(day),"checkbox"))
+    ],async values=>{
+      const selected=days.filter(([day])=>values[day]).map(([day])=>day);
+      if(values.recurrence==="custom_days"&&!selected.length)
+        throw Error(l("Избери поне един ден.","Select at least one day."));
+      const next={recurrence:values.recurrence,days:selected,time:values.time||null};
+      const current=(await call({type:"backup/config/info"})).config;
+      if(JSON.stringify(current.schedule)!==JSON.stringify(schedule))
+        throw Object.assign(Error(),{code:"conflict"});
+      await call({type:"backup/config/update",schedule:next,
+        ...(!current.create_backup?.agent_ids?.length&&next.recurrence!=="never"?
+          {create_backup:{agent_ids:[backupAgent]}}:{})});
+      report(l("Графикът е записан.","Backup schedule saved."));
+    });
   }
   async function restore(){
     const {backups}=await supervisor("/backups");
@@ -464,11 +532,11 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, setLangua
           l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
     }finally{hostOperation=false;}
   }
-  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,mfa,pipelines,
+  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,importBackup,backupSchedule,mfa,pipelines,
     check:async()=>{
       const s=await rest("/api/config/core/check_config","POST");
       showResult(l("Проверка на конфигурацията","Configuration check"),
         [s.result,s.errors,s.warnings].filter(Boolean).map(value=>typeof value==="string"?value:JSON.stringify(value,null,2)).join("\n"));
     }};
-  return {closeAll,run:action=>actions[action]?actions[action]():host(action)};
+  return {closeAll,exportBackup,run:action=>actions[action]?actions[action]():host(action)};
 }
