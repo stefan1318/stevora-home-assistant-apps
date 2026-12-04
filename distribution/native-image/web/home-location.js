@@ -7,7 +7,13 @@ function addHomeLocationMap(form, latitude, longitude, tr) {
   open.type = "button";
   open.textContent = tr("Избери на карта (OpenStreetMap)", "Choose on map (OpenStreetMap)");
   panel.append(open);
-  form.append(panel);
+  const manual = document.createElement("details");
+  manual.className = "home-location-coordinates";
+  const summary = document.createElement("summary");
+  summary.textContent = tr("Въведи координати", "Enter coordinates");
+  manual.open = !Number.isFinite(latitude.valueAsNumber) || !Number.isFinite(longitude.valueAsNumber);
+  manual.append(summary, latitude.closest("label"), longitude.closest("label"));
+  form.append(panel, manual);
 
   open.onclick = () => {
     const grid = document.createElement("div");
@@ -28,6 +34,8 @@ function addHomeLocationMap(form, latitude, longitude, tr) {
     function render() {
       const count = 2 ** zoom;
       const col = Math.floor(x * count);
+      const selectedX = (longitude.valueAsNumber + 180) / 360 * count;
+      const selectedY = (1 - Math.asinh(Math.tan(latitude.valueAsNumber * Math.PI / 180)) / Math.PI) / 2 * count;
       const row = Math.max(1, Math.min(count - 2, Math.floor(y * count)));
       grid.replaceChildren();
       for (let tileY = row - 1; tileY <= row + 1; tileY++) {
@@ -37,6 +45,8 @@ function addHomeLocationMap(form, latitude, longitude, tr) {
           tile.type = "button";
           tile.setAttribute("aria-label", tr("Избери в сектор", "Choose in sector") +
             " " + (tileY - row + 2) + ", " + (tileX - col + 2));
+          const selected = Math.floor(selectedX) % count === wrappedX && Math.floor(selectedY) === tileY;
+          tile.setAttribute("aria-pressed", String(selected));
           const image = document.createElement("img");
           image.alt = "";
           image.draggable = false;
@@ -48,8 +58,10 @@ function addHomeLocationMap(form, latitude, longitude, tr) {
             const offsetY = event.detail ? (event.clientY - rect.top) / rect.height : 0.5;
             longitude.value = ((wrappedX + offsetX) / count * 360 - 180).toFixed(6);
             latitude.value = (Math.atan(Math.sinh(Math.PI * (1 - 2 * (tileY + offsetY) / count))) * 180 / Math.PI).toFixed(6);
-            grid.querySelector('[aria-pressed="true"]')?.removeAttribute("aria-pressed");
+            grid.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
             tile.setAttribute("aria-pressed", "true");
+            x = (wrappedX + offsetX) / count;
+            y = (tileY + offsetY) / count;
             status.textContent = latitude.value + ", " + longitude.value;
           };
           grid.append(tile);

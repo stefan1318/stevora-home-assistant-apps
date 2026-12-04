@@ -219,7 +219,12 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       field("internal_url",l("Вътрешен адрес","Internal URL"),c.internal_url,"url"),field("external_url",l("Външен адрес","External URL"),c.external_url,"url")
     ];
     editor(l("Настройки на дома","Home settings"),specs,async v=>{
-      const changed=Object.fromEntries(specs.filter(s=>String(s.value??"")!==String(v[s.key])).map(s=>[s.key,v[s.key]===""?null:v[s.key]]));
+      const changed={};
+      for(const spec of specs){
+        const value=v[spec.key];
+        if(spec.type==="number"&&!Number.isFinite(value))continue;
+        if(String(spec.value??"")!==String(value))changed[spec.key]=value===""?null:value;
+      }
       if(Object.keys(changed).length)await call({type:"config/core/update",...changed});await refresh();
     },undefined,form=>addHomeLocationMap(form,form.elements.latitude,form.elements.longitude,l));
   }
