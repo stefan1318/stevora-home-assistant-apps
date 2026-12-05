@@ -14,12 +14,12 @@ origin = sys.argv[1]
 client_id = origin + "/"
 
 
-def request(path, data=None, *, form=False):
+def request(path, data=None, *, form=False, timeout=5):
     headers = {"Content-Type": "application/x-www-form-urlencoded" if form else "application/json"}
     payload = None if data is None else (
         urlencode(data) if form else json.dumps(data)
     ).encode()
-    with urlopen(Request(origin + path, data=payload, headers=headers), timeout=5) as response:
+    with urlopen(Request(origin + path, data=payload, headers=headers), timeout=timeout) as response:
         return json.load(response)
 
 
@@ -79,10 +79,12 @@ def restarted_core_ready():
 
 
 wait_until(onboarding_ready, 1050)
+# Owner creation hashes a password on an emulated CPU. Submit once because a
+# client-side timeout does not tell us whether Core created the owner.
 owner = request("/api/onboarding/users", {
     "client_id": client_id, "name": "VM regression", "username": "vm-regression",
     "password": secrets.token_urlsafe(32), "language": "en",
-})
+}, timeout=90)
 token = request("/auth/token", {
     "grant_type": "authorization_code", "code": owner["auth_code"], "client_id": client_id,
 }, form=True)["access_token"]
