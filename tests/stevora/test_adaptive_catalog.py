@@ -138,9 +138,45 @@ class AdaptiveCatalogTests(unittest.TestCase):
                     config = dict(item, entity_category="config")
                     blocked, = self.build([config], {entity_id: snapshot}, control=[entity_id])["capabilities"]
                     self.assertTrue(blocked["read_only"])
-        for entity_id in ("lock.front", "alarm_control_panel.house"):
-            self.assertEqual(self.controls.available_controls(
-                entity_id, state(entity_id, supported_features=255, code_format="number")), [])
+        self.assertEqual(self.controls.available_controls(
+            "lock.front", state("lock.front", supported_features=255, code_format="number")), [])
+
+    def test_first_press_uses_state_and_permissions_independently(self):
+        for domain in ("button", "input_button"):
+            entity_id = f"{domain}.test"
+            snapshot = state(entity_id, "unknown")
+            item = entity(entity_id, entity_id, controls=self.controls.available_controls(entity_id, snapshot))
+            for status, allowed in (("unknown", True), ("unknown", False), ("unavailable", True)):
+                snapshot.state = status
+                result, = self.build([item], {entity_id: snapshot},
+                                     control=[entity_id] if allowed else [])["capabilities"]
+                self.assertEqual(result["availability"], status)
+                self.assertEqual([action["id"] for action in result["actions"]],
+                                 ["press"] if allowed and status == "unknown" else [])
+
+    def test_alarm_code_follows_ha_metadata(self):
+        entity_id = "alarm_control_panel.test"
+        for code_format in ("number", "text", None):
+            for arm_required in (True, False):
+                with self.subTest(code_format=code_format, arm_required=arm_required):
+                    snapshot = state(entity_id, "disarmed", code_format=code_format,
+                                     code_arm_required=arm_required, supported_features=1)
+                    item = entity(entity_id, entity_id, controls=self.controls.available_controls(entity_id, snapshot))
+                    result, = self.build([item], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+                    actions = {action["id"]: action for action in result["actions"]}
+                    self.assertEqual(set(actions), {"alarm_arm_home", "alarm_disarm"})
+                    for key, required in (("alarm_arm_home", arm_required),
+                                          ("alarm_disarm", bool(code_format) or arm_required)):
+                        self.assertTrue(actions[key]["confirmation_required"])
+                        schema = actions[key]["parameters"]
+                        self.assertEqual(bool(schema), required)
+                        self.assertEqual(self.catalog.valid_parameters({}, schema), not required)
+                        if required:
+                            self.assertTrue(self.catalog.valid_parameters({"code": "0012"}, schema))
+                            self.assertEqual(self.catalog.valid_parameters({"code": "demo"}, schema),
+                                             code_format != "number")
+                            self.assertFalse(self.catalog.valid_parameters({"code": 12}, schema))
+                            self.assertFalse(self.catalog.valid_parameters({"code": " "}, schema))
 
     def test_command_receipts_keep_pending_requests_and_scope_completed_ids(self):
         time = [0]

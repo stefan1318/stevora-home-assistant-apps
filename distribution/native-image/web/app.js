@@ -372,7 +372,7 @@
         const fields=Object.entries(action.parameters||{});
         if(fields.length>1)continue;
         const [key,spec]=fields[0]||[];
-        if(spec&&!["enum","number","integer","rgb","boolean"].includes(spec.type))continue;
+        if(spec&&!["enum","number","integer","rgb","boolean","secret"].includes(spec.type))continue;
         const row=document.createElement("form"),button=document.createElement("button");
         button.textContent=action.labels?.[locale]||action.id;
         let input;
@@ -386,6 +386,11 @@
           }else if(spec.type==="boolean"){
             input.type="checkbox";
             input.checked=snapshot.attributes?.[key]===true;
+          }else if(spec.type==="secret"){
+            label.textContent=tr("Код на алармата","Alarm code");
+            input.type="password";
+            input.autocomplete="off";
+            if(spec.digits_only){input.inputMode="numeric";input.pattern="[0-9]+";}
           }else if(spec.type==="rgb"){
             input.type="color";
             const rgb=snapshot.attributes?.rgb_color;
@@ -407,12 +412,13 @@
           const active=current(),operation=active?.actions?.find(candidate=>candidate.id===action.id);
           if(!state.connected||state.ws!==socket||!operation||state.deviceCommands.has(active.entity_id))return;
           let value=null;
-          if(spec?.type==="enum")value=input.value;
+          if(["enum","secret"].includes(spec?.type))value=input.value;
           else if(spec?.type==="boolean")value=input.checked;
           else if(spec?.type==="rgb")value=[1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
           else if(input)value=input.valueAsNumber/(key==="volume_level"?100:1);
           const label=active.names?.[locale]||active.entity_id;
-          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input?" · "+(spec.type==="boolean"?value:input.value):"")+"?"))return;
+          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input&&spec.type!=="secret"?" · "+(spec.type==="boolean"?value:input.value):"")+"?"))return;
+          if(spec?.type==="secret")input.value="";
           const id=active.entity_id;
           state.deviceCommands.add(id);button.disabled=true;
           error.textContent=tr("Изчакване на Hub…","Waiting for Hub…");

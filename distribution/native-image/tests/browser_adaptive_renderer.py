@@ -114,10 +114,17 @@ with sync_playwright() as pw:
               {id:"start",labels:{en:"Start cleaning"},parameters:{},confirmation_required:true},
             ]],
             ["sensor.robot_battery","Robot battery","device:robot","general",[]],
+            ["button.first","First press","button.first","general",[
+              {id:"press",labels:{en:"Press"},parameters:{},confirmation_required:true},
+            ]],
+            ["alarm_control_panel.demo","Alarm","alarm_control_panel.demo","general",[
+              {id:"alarm_arm_home",labels:{en:"Arm home"},
+                parameters:{code:{type:"secret",digits_only:true}},confirmation_required:true},
+            ]],
           ]){
             state.adaptiveCatalog.capabilities.push({id,entity_id:id,device_id:device,area_id:"office",
               names:{en:name},classification:{category},availability:"available",read_only:!actions.length,actions});
-            const currentState=id.startsWith("vacuum.")?"unknown":"off";
+            const currentState=/^(vacuum|button)\./.test(id)?"unknown":"off";
             state.adaptiveStates.set(id,{entity_id:id,state:currentState,attributes:{volume_level:0.23}});
             if(currentState==="unknown")state.adaptiveCatalog.capabilities.at(-1).availability="unknown";
           }
@@ -267,6 +274,25 @@ with sync_playwright() as pw:
     start.click()
     assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "start"
     appliance.get_by_role("button",name="Close",exact=True).click()
+    memory_page.locator('[data-detail="button.first"]').click()
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    appliance.get_by_role("button", name="Press", exact=True).click()
+    assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "press"
+    appliance.get_by_role("button", name="Close", exact=True).click()
+    memory_page.locator('[data-detail="alarm_control_panel.demo"]').click()
+    pin = appliance.get_by_label("Alarm code", exact=True)
+    expect(pin).to_have_attribute("type", "password")
+    pin.fill("0042")
+    confirmations = []
+    def accept_alarm(dialog):
+        confirmations.append(dialog.message)
+        dialog.accept()
+    memory_page.once("dialog", accept_alarm)
+    appliance.get_by_role("button", name="Arm home", exact=True).click()
+    assert len(confirmations) == 1 and "0042" not in confirmations[0]
+    assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"code":"0042"}
+    expect(pin).to_have_value("")
+    appliance.get_by_role("button", name="Close", exact=True).click()
     memory = memory_page.locator('[data-view="memory"]')
     memory_page.evaluate("memoryTest.load(true, false)")
     expect(memory).to_have_count(0)
