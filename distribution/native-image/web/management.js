@@ -88,7 +88,13 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Продължи","Continue"));
   }
-  async function deviceEntities(title, edit){
+  async function deviceEntities(title, edit, selectedId){
+    if(selectedId){
+      const config=await call({type:"stevora/admin/rooms/get"});
+      const entity=config.entities.find(item=>item.entity_id===selectedId);
+      if(!entity)throw Error(l("Устройството вече е недостъпно.","The device is no longer available."));
+      return edit(config,entity);
+    }
     const [config, registrations, devices]=await Promise.all([
       call({type:"stevora/admin/rooms/get"}),
       call({type:"config/entity_registry/list"}),
@@ -132,7 +138,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         form.append(button);
       });
   }
-  async function devices(){
+  async function devices(selectedId){
     await deviceEntities(l("Управление на устройства","Device Manager"),(s,e)=>{
       const id=e.entity_id;
       const p=s.device_profiles[id]||{}, available=e.available_controls||[];
@@ -162,7 +168,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         if(v.automatic)delete profile.controls;else profile.controls=available.filter(k=>v[k]);
         await call({type:"stevora/admin/devices/update",expected_revision:s.revision,profiles:{[id]:profile}});await refresh();
       });
-    });
+    },selectedId);
   }
   async function localizedDevices(){
     const config=await call({type:"stevora/admin/rooms/get"});
@@ -182,7 +188,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Редактирай","Edit"));
   }
-  async function visibility(){
+  async function visibility(selectedId){
     await deviceEntities(l("Видимост на устройство","Device visibility"),(s,e)=>{
       const modes=[["default",l("Автоматично","Automatic")],["exclude",l("Изключи","Exclude")]];
       if(!e.disabled&&!e.hidden)modes.splice(1,0,["include",l("Включи","Include")]);
@@ -196,6 +202,33 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
           entities:[{entity_id:e.entity_id,visibility:mode}]});
         await refresh();
       });
+    },selectedId);
+  }
+  async function registry(selectedId){
+    if(!selectedId)return;
+    const entity=await call({type:"config/entity_registry/get",entity_id:selectedId});
+    const options=[
+      ["hidden_by",l("Видимост в Home Assistant","Home Assistant visibility"),l("Покажи","Show"),l("Скрий","Hide")],
+      ["disabled_by",l("Активност в Home Assistant","Home Assistant availability"),l("Активирай","Enable"),l("Деактивирай","Disable")],
+    ].filter(([key])=>entity[key]===null||entity[key]==="user");
+    if(!options.length){
+      showResult(selectedId,l("Настройките се управляват от интеграцията.","The integration manages these settings."));
+      return;
+    }
+    editor(entity.name||selectedId,options.map(([key,label,yes,no])=>
+      pick(key,label,[["active",yes],["inactive",no]],entity[key]===null?"active":"inactive")),async values=>{
+      const changes=Object.fromEntries(options.flatMap(([key])=>{
+        const next=values[key]==="active"?null:"user";
+        return next===entity[key]?[]:[[key,next]];
+      }));
+      if(!Object.keys(changes).length)return;
+      const current=await call({type:"config/entity_registry/get",entity_id:selectedId});
+      if(Object.keys(changes).some(key=>current[key]!==entity[key]))
+        throw Error(l("Записът е променен. Отворете настройките отново.","The entry changed. Reopen device settings."));
+      const result=await call({type:"config/entity_registry/update",entity_id:selectedId,...changes});
+      await refresh();
+      if(result?.require_restart)
+        showResult(selectedId,l("Нужно е рестартиране на Home Assistant.","Home Assistant needs a restart."));
     });
   }
   async function assist(){
@@ -602,11 +635,11 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
           l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
     }finally{hostOperation=false;}
   }
-  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,importBackup,backupSchedule,mfa,pipelines,
+  const actions={rooms,devices,localizedDevices,visibility,registry,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,importBackup,backupSchedule,mfa,pipelines,
     check:async()=>{
       const s=await rest("/api/config/core/check_config","POST");
       showResult(l("Проверка на конфигурацията","Configuration check"),
         [s.result,s.errors,s.warnings].filter(Boolean).map(value=>typeof value==="string"?value:JSON.stringify(value,null,2)).join("\n"));
     }};
-  return {closeAll,exportBackup,integrationSettings,run:action=>actions[action]?actions[action]():host(action)};
+  return {closeAll,exportBackup,integrationSettings,run:(action,selectedId)=>actions[action]?actions[action](selectedId):host(action)};
 }

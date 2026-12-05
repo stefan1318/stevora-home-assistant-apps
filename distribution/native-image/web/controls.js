@@ -245,16 +245,36 @@ function showStevoraDeviceDialog(dialog,refresh){
   refresh();
 }
 
+function stevoraDeviceSettings(dialog, entityId, settings, tr) {
+  const section=document.createElement("details");
+  const heading=document.createElement("summary");
+  heading.textContent=tr("Настройки на устройството","Device settings");
+  section.append(heading);
+  for(const [action,label] of [["devices",tr("Профил","Device profile")],["visibility",tr("Видимост в STEVORA","STEVORA visibility")],
+    ["registry",tr("Активност и видимост в HA","HA availability and visibility")]]){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=label;
+    button.onclick=()=>{
+      dialog.close();
+      settings(action,entityId);
+    };
+    section.append(button);
+  }
+  return section;
+}
+
 function openStevoraDevice(options){
   const {name,id,tr}=options, panel=options.panel?options.panel():stevoraCapabilityPanel(options);
   const dialog=stevoraDeviceDialog(name,id.startsWith("climate.")?tr("Климатизация","Climate"):tr("Устройство","Device"),tr);
   dialog.append(panel.content);
+  if(options.settings)dialog.append(stevoraDeviceSettings(dialog,id,options.settings,tr));
   showStevoraDeviceDialog(dialog,()=>{
     if(!(options.active?options.active():options.entity()&&options.profile()))dialog.close();else panel.refresh();
   });
 }
 
-function openStevoraPhysicalDevice({name,members,active,tr}){
+function openStevoraPhysicalDevice({name,members,active,tr,settings}){
   const dialog=stevoraDeviceDialog(name,tr("Физическо устройство","Physical device"),tr);
   dialog.classList.add("physical-device-sheet");
   const technical=document.createElement("details");
@@ -268,6 +288,8 @@ function openStevoraPhysicalDevice({name,members,active,tr}){
     title.textContent=member.name;
     const panel=member.panel?member.panel():stevoraCapabilityPanel(member);
     section.append(title,panel.content);
+    const id=member.entity()?.entity_id;
+    if(settings&&id)section.append(stevoraDeviceSettings(dialog,id,settings,tr));
     (member.technical?technical:dialog).append(section);
     return {section,member,panel};
   });
