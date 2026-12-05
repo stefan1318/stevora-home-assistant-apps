@@ -16,6 +16,10 @@ with sync_playwright() as pw:
         content_type="text/html", body="""<nav id="navigation"><button data-view="lighting"><span></span></button>
         <button data-view="scenes"><span></span></button><button data-view="assist"><span></span></button></nav>
         <span id="current-title"></span><button id="lang-toggle"></button><main id="screen"></main>"""))
+    memory_page.route("**/stevora-home-night.jpg", lambda route: route.fulfill(
+        path=WEB / "stevora-home-night.jpg", content_type="image/jpeg"))
+    memory_page.route("**/stevora-192.png", lambda route: route.fulfill(
+        path=Path("custom_components/stevora_os/frontend/icons/stevora-192.png"), content_type="image/png"))
     memory_page.goto("http://stevora.test/")
     memory_page.add_script_tag(path=str(WEB / "adaptive.js"))
     for script in ("controls.js", "management.js"):
@@ -37,6 +41,18 @@ with sync_playwright() as pw:
           measurements:["state"],unit:"W",availability:"available",read_only:true,actions:[]});
         state.adaptiveStates.set("sensor.preview_power",{state:"850",attributes:{unit_of_measurement:"W"}});
         state.adaptiveCatalog.systems.push({category:"energy",labels:{en:"Energy"},capability_ids:["sensor.preview_power"]});
+        if(view==="home"){
+          state.temperatureUnit="°C";
+          const thermostat={entity_id:"climate.preview",state:"heat",attributes:{
+            friendly_name:"Hall thermostat",current_temperature:21.5,temperature:22}};
+          state.entities.push(thermostat);
+          state.adaptiveStates.set(thermostat.entity_id,thermostat);
+          state.adaptiveCatalog.capabilities.push({id:thermostat.entity_id,entity_id:thermostat.entity_id,
+            names:{en:"Hall thermostat"},area_id:"hall",classification:{category:"climate"},
+            measurements:["current_temperature"],availability:"available",read_only:true,actions:[]});
+          state.adaptiveCatalog.systems.push({category:"climate",labels:{en:"Climate"},
+            capability_ids:[thermostat.entity_id]});
+        }
         if(view==="climate"){controlTest.climate();return;}
         if(view==="details"){
           await deviceDetails("sensor.room");
@@ -55,7 +71,14 @@ with sync_playwright() as pw:
           return;
         }
         state.view=view==="energy"?"system:energy":view==="administration"?"system":view;
+        nav();
         renderContent();
+      };
+      window.updatePreviewThermostat = () => {
+        const sample = state.adaptiveStates.get("climate.preview");
+        updateAdaptiveReading("climate.preview", {
+          ...sample, attributes: {...sample.attributes, current_temperature: 22.5},
+        });
       };
       window.networkTest = {
         open(){
@@ -501,6 +524,15 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
     expect(memory_page.get_by_text("Full · 1 MiB · Local backup folder, Test share")).to_be_visible()
     expect(memory_page.get_by_role("button", name="Restore local backup")).to_be_visible()
+    memory_page.evaluate("visualPreview('home')")
+    expect(memory_page.get_by_role("heading", name="My home")).to_be_visible()
+    thermostat = memory_page.locator(".home-thermostat")
+    expect(thermostat).to_contain_text("21.5")
+    memory_page.evaluate("updatePreviewThermostat()")
+    expect(thermostat).to_contain_text("22.5")
+    memory_page.locator(".home-inventory [data-detail]").first.click()
+    expect(memory_page.get_by_role("dialog")).to_be_visible()
+    memory_page.locator("dialog[open]").evaluate_all("(dialogs) => dialogs.forEach(dialog => dialog.close())")
     if target := os.environ.get("STEVORA_VISUAL_OUTPUT"):
         output = Path(target)
         output.mkdir(parents=True, exist_ok=True)
@@ -512,12 +544,12 @@ with sync_playwright() as pw:
         memory_page.evaluate("""markup => {
           const parsed = new DOMParser().parseFromString(markup, "text/html");
           const root = parsed.querySelector(".app-shell");
-          for (const id of ["navigation", "current-title", "lang-toggle", "screen"]) {
+          for (const id of ["current-title", "lang-toggle", "screen"]) {
             const fixture = document.getElementById(id);
             if (fixture && root.querySelector("#"+id)) root.querySelector("#"+id).replaceWith(fixture);
           }
           document.body.replaceChildren(root);
-          document.querySelectorAll(".sidebar img").forEach(image=>image.remove());
+
         }""", shell)
         screens = {
             "home": ".dashboard-overview", "rooms": ".room-grid",

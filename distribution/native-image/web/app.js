@@ -894,17 +894,37 @@
     hubActivity={installation,user,cursor,records};
   }
   function home(){
-    const available=count();
+    const catalog=state.adaptiveCatalog;
     const counts=roomDeviceCounts();
-    const inventory=state.adaptiveCatalog?
-      stat(tr("Устройства","Devices"),counts.devices)+stat(tr("Показания","Readings"),counts.measurements)+
-      stat(tr("Недостъпни устройства","Unavailable devices"),counts.unavailable):
-      stat(tr("Достъпни записи","Available entities"),available);
-    const climates=state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e));
     const rooms=nativeRooms();
-    const energy=StevoraAdaptive.categories(state.adaptiveCatalog).get("energy");
-    const energyShortcut=energy?'<div class="actions"><button type="button" data-view="system:energy">'+
-      esc(energy[locale]||tr("Енергия","Energy"))+'</button></div>':"";
+    const label=value=>consumerState(value,tr);
+    const groups=catalog?StevoraAdaptive.physicalGroups(catalog,null,"","",locale,
+      physicalDeviceName,isTechnicalCapability).filter(group=>!group.technical):[];
+    const featured=groups.filter(group=>!["sensor","binary_sensor","climate","person","zone","automation","scene"]
+      .includes(group.featured.entity_id.split(".")[0])).slice(0,6);
+    const devices=featured.length
+      ? StevoraAdaptive.renderPhysical(featured,state.adaptiveStates,locale,label,profileGlyph):empty();
+    const climateItems=catalog?StevoraAdaptive.rows(catalog,"climate","","",locale)
+      .filter(item=>!isTechnicalCapability(item)&&item.entity_id.startsWith("climate.")).slice(0,3):[];
+    const climate=climateItems.length
+      ? climateItems.map(item=>{
+        const snapshot=state.adaptiveStates.get(item.entity_id);
+        const reading=key=>esc(StevoraAdaptive.reading(item,snapshot,key,locale,label));
+        return '<button class="home-thermostat" data-detail="'+esc(item.entity_id)+'" data-capability-card="'+
+          esc(item.id)+'"><span>'+esc(item.names?.[locale]||item.entity_id)+'</span><span class="home-temperature">'+
+          '<strong><span data-observation="current_temperature">'+reading("current_temperature")+'</span>'+
+          esc(state.temperatureUnit||"")+'</strong>'+
+          '<small>'+esc(tr("Текуща температура","Current temperature"))+'</small></span>'+
+          '<small data-observation="state">'+reading("state")+'</small></button>';
+      }).join("")
+      : state.entities.filter(e=>e.entity_id.startsWith("climate.")&&isAllowed(e)).slice(0,3).map(card).join("")||empty();
+    const energy=StevoraAdaptive.categories(catalog).has("energy")
+      ? '<section class="home-module home-energy"><header><h2>'+esc(tr("Енергия","Energy"))+
+        '</h2><button data-view="system:energy">'+esc(tr("История","History"))+'</button></header>'+
+        '<div data-energy-overview>'+ (energyOverview(catalog,true)||empty())+'</div></section>':"";
+    const summary=catalog?[[t("rooms"),rooms.length],[t("devices"),counts.devices],
+      [tr("Показания","Readings"),counts.measurements],[tr("Недостъпни","Unavailable"),counts.unavailable]]
+      :[[t("rooms"),rooms.length],[tr("Достъпни записи","Available entities"),count()]];
     const activity=hubActivity?.installation===state.stevoraManifest?.installation_id &&
       hubActivity?.user===state.currentUser?.id ? hubActivity?.records.slice(-5).reverse() : [];
     const recent=activity?.length?'<section class="panel"><h2>'+esc(tr("Последни събития","Recent activity"))+
@@ -914,11 +934,17 @@
           tr("Недостъпно","Unavailable"):event.kind==="recovered"?tr("Възстановено","Recovered"):tr("Промяна","Changed");
         return item?'<li>'+esc(item.name+" · "+value+" · "+updateDate(event.at))+'</li>':"";
       }).join("")+'</ol></section>':"";
-    return '<section class="dashboard-overview">'+hdr("STEVORA "+t("home"))+energyShortcut+
-      '<div class="metrics">'+inventory+stat(t("rooms"),rooms.length)+stat(t("climate"),climates.length)+'</div></section>'+
-      '<div class="dashboard-body"><section class="panel"><h2>'+esc(t("rooms"))+'</h2><div class="room-grid">'+roomTiles(rooms)+'</div></section>'+
-      '<div><section class="panel"><h2>'+esc(t("climate"))+'</h2><div class="cards">'+(climates.slice(0,4).map(card).join("")||empty())+
-      '</div></section>'+recent+'</div></div>';
+    return '<div class="home-dashboard dashboard-overview"><div class="home-main">'+
+      '<section class="home-hero"><h1>'+esc(tr("Моят дом","My home"))+'</h1><dl>'+
+      summary.map(([name,value])=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd></div>').join("")+
+      '</dl><button data-view="rooms">'+esc(t("rooms"))+' <span aria-hidden="true">→</span></button></section>'+
+      '<section class="home-module home-inventory"><header><h2>'+esc(t("devices"))+'</h2>'+
+      '<button data-view="devices">'+esc(tr("Всички устройства","All devices"))+'</button></header>'+devices+'</section>'+
+      '<section class="home-module"><header><h2>'+esc(t("rooms"))+'</h2></header>'+
+      '<div class="room-grid">'+roomTiles(rooms)+'</div></section></div>'+
+      '<aside class="home-rail" aria-label="'+esc(tr("Състояние на дома","Home status"))+'">'+
+      '<section class="home-module home-climate"><header><h2>'+esc(t("climate"))+'</h2></header>'+climate+
+      '</section>'+energy+recent+'</aside></div>';
   }
   function entityScreen(view){
     const domain={lighting:"light",climate:"climate",scenes:"scene",automations:"automation"}[view]||"all";
@@ -1298,8 +1324,8 @@
       '<section class="device-room"><h2>'+esc(areaName(area))+'</h2>'+render([...ids])+'</section>'
     ).join(""))||empty();
   }
-  function energyOverview(catalog){
-    const meters=StevoraAdaptive.rows(catalog,"energy",state.room,state.filter,locale)
+  function energyOverview(catalog,home=false){
+    const meters=StevoraAdaptive.rows(catalog,"energy",home?"":state.room,home?"":state.filter,locale)
       .filter(item=>!isTechnicalCapability(item)&&["W","kW"].includes(item.unit))
       .flatMap(item=>{
         const live=state.adaptiveStates.get(item.entity_id);
@@ -1390,9 +1416,10 @@
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
     if(!item)return;
     if(snapshot)state.adaptiveStates.set(id,snapshot);else state.adaptiveStates.delete(id);
-    if(!adaptiveView())return;
+    const home=state.view==="home";
+    if(!home&&!adaptiveView())return;
     const overview=q("[data-energy-overview]");
-    if(overview&&item.classification?.category==="energy")overview.innerHTML=energyOverview(state.adaptiveCatalog);
+    if(overview&&item.classification?.category==="energy")overview.innerHTML=energyOverview(state.adaptiveCatalog,home)||(home?empty():"");
     for(const card of q("#screen").querySelectorAll("[data-capability-card]")){
       if(card.dataset.capabilityCard!==item.id)continue;
       card.dataset.liveState=StevoraAdaptive.liveState(snapshot);
