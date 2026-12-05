@@ -348,6 +348,31 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual(self.build([light], states, ["light.backlight"])["capabilities"], [])
         self.assertEqual(len(self.build([{**relay, "area_id": "different"}, light], states)["capabilities"]), 1)
 
+    def test_hvac_range_and_power_follow_features(self):
+        entity_id = "climate.range"
+        snapshot = state(entity_id, "heat_cool", supported_features=2 | 128 | 256,
+                         min_temp=7, max_temp=35, target_temp_step=0.5)
+        row = entity(entity_id, "range", controls=self.controls.available_controls(entity_id, snapshot))
+        result, = self.build([row], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+        actions = {action["id"]: action for action in result["actions"]}
+        self.assertEqual(set(actions), {"turn_on", "turn_off", "temperature_range"})
+        schema = actions["temperature_range"]["parameters"]
+        self.assertEqual(actions["temperature_range"]["service"], "climate.set_temperature")
+        self.assertTrue(self.catalog.valid_parameters({"target_temp_low": 20.5, "target_temp_high": 24.5}, schema))
+        self.assertFalse(self.catalog.valid_parameters({"target_temp_low": 25, "target_temp_high": 24.5}, schema))
+        self.assertFalse(self.catalog.valid_parameters({"target_temp_low": 4, "target_temp_high": 24.5}, schema))
+        denied, = self.build([row], {entity_id: snapshot})["capabilities"]
+        self.assertEqual(denied["actions"], [])
+
+    def test_ordinary_lights_offer_advertised_colors(self):
+        entity_id = "light.room"
+        snapshot = state(entity_id, supported_color_modes=["color_temp", "hs"],
+                         min_color_temp_kelvin=2200, max_color_temp_kelvin=5000)
+        row = entity(entity_id, "light", controls=self.controls.available_controls(entity_id, snapshot))
+        result, = self.build([row], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+        self.assertEqual({action["id"] for action in result["actions"]},
+                         {"turn_on", "turn_off", "brightness", "color", "color_temp"})
+
     def test_backlight_color_temperature_and_rgb_stay_scoped(self):
         relay = entity("switch.relay", "parent", "fixture")
         light = entity("light.backlight", "child", "fixture",

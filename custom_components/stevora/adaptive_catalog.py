@@ -22,6 +22,7 @@ LABELS = {
     "binary_sensors": ("Binary sensors", "Двоични сензори"), "locks": ("Locks", "Ключалки"),
 }
 ACTION_LABELS = {
+    "temperature_range": ("Set temperature range", "Задай температурен диапазон"),
     "alarm_disarm": ("Disarm", "Дезактивирай алармата"),
     "alarm_arm_home": ("Arm home", "Активирай режим У дома"),
     "alarm_arm_away": ("Arm away", "Активирай режим Отсъствие"),
@@ -94,6 +95,7 @@ NO_PARAMETER = {
     "light": {"toggle": ("turn_on", "turn_off")},
     "switch": {"toggle": ("turn_on", "turn_off")},
     "fan": {"toggle": ("turn_on", "turn_off")},
+    "climate": {"turn_on": ("turn_on",), "turn_off": ("turn_off",)},
     "media_player": {
         "play_pause": ("media_play_pause",), "turn_on": ("turn_on",), "turn_off": ("turn_off",),
         "volume_up": ("volume_up",), "volume_down": ("volume_down",),
@@ -186,7 +188,7 @@ def metadata_signature(state):
             tuple(key for key in MEASUREMENTS.get(domain, ()) if attrs.get(key) is not None))
 
 
-def action_specs(domain, controls, attrs, has_service, *, advanced=False):
+def action_specs(domain, controls, attrs, has_service):
     actions = []
 
     def add(action_id, service, parameters=None):
@@ -247,7 +249,7 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
         lower, upper = attrs.get("min_humidity"), attrs.get("max_humidity")
         if type(lower) is int and type(upper) is int and 0 <= lower <= upper <= 100:
             add("humidity", "set_humidity", {"humidity": {"type": "integer", "min": lower, "max": upper}})
-    if domain == "light" and advanced:
+    if domain == "light":
         if "color" in controls:
             add("color", "turn_on", {"rgb_color": {"type": "rgb"}})
         if "color_temp" in controls:
@@ -266,14 +268,18 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
             options = list(dict.fromkeys(value for value in values if isinstance(value, str) and value))
             if options:
                 add("select_option", "select_option", {"option": {"type": "enum", "options": options}})
-    if domain in {"climate", "water_heater"} and "temperature" in controls:
+    if domain in {"climate", "water_heater"} and {"temperature", "temperature_range"}.intersection(controls):
         lower, upper = attrs.get("min_temp"), attrs.get("max_temp")
         if number(lower) and number(upper) and lower <= upper:
             parameter = {"type": "number", "min": lower, "max": upper}
             step = attrs.get("target_temp_step")
             if number(step) and step > 0:
                 parameter["step"] = step
-            add("temperature", "set_temperature", {"temperature": parameter})
+            if "temperature" in controls:
+                add("temperature", "set_temperature", {"temperature": parameter})
+            if "temperature_range" in controls:
+                add("temperature_range", "set_temperature",
+                    {"target_temp_low": parameter, "target_temp_high": parameter})
     return actions
 
 
@@ -305,6 +311,8 @@ def valid_parameters(parameters, schema):
             steps = (value - field["min"]) / field["step"]
             if not math.isfinite(steps) or not math.isclose(steps, round(steps), abs_tol=1e-8, rel_tol=0):
                 return False
+    if {"target_temp_low", "target_temp_high"} <= schema.keys():
+        return parameters["target_temp_low"] <= parameters["target_temp_high"]
     return True
 
 
@@ -378,7 +386,7 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
                 and (item["entity_category"] is None or advanced or
                      (explicit_energy and item["entity_category"] == "config"))
                 and item["layout"] != "info"):
-            actions = action_specs(domain, controls, attrs, has_service, advanced=bool(advanced))
+            actions = action_specs(domain, controls, attrs, has_service)
             if advanced or energy:
                 for action in actions:
                     action["confirmation_required"] = True

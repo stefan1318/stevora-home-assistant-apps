@@ -13,7 +13,8 @@ ALLOWED_CONTROLS = {
     "light": frozenset({"toggle", "brightness", "color", "color_temp", "effect"}),
     "switch": frozenset({"toggle"}),
     "fan": frozenset({"toggle", "percentage", "preset_mode", "oscillate", "direction"}),
-    "climate": frozenset({"temperature", "hvac_mode", "fan_mode", "preset_mode", "swing_mode"}),
+    "climate": frozenset({"temperature", "temperature_range", "hvac_mode", "fan_mode", "preset_mode",
+                          "swing_mode", "turn_on", "turn_off"}),
     "cover": frozenset({"open", "close", "stop", "position", "tilt"}),
     "media_player": frozenset({
         "play_pause", "volume", "source", "turn_on", "turn_off", "volume_up", "volume_down",

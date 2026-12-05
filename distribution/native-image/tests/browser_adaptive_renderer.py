@@ -1,4 +1,5 @@
 """Test the native adaptive renderer in Chromium without connecting to a home."""
+import json
 import os
 from pathlib import Path
 from shutil import which
@@ -102,7 +103,7 @@ with sync_playwright() as pw:
       window.controlTest = {
         mediaAndVacuum(){
           this.render();
-          state.view="devices";
+          state.view="devices";state.room="";state.filter="";
           state.adaptiveCatalog.installation_id="test-home";
           for(const [id,name,device,category,actions] of [
             ["media_player.tv","TV","media_player.tv","media",[
@@ -116,6 +117,12 @@ with sync_playwright() as pw:
             ["sensor.robot_battery","Robot battery","device:robot","general",[]],
             ["button.first","First press","button.first","general",[
               {id:"press",labels:{en:"Press"},parameters:{},confirmation_required:true},
+            ]],
+            ["climate.range","Heat-cool thermostat","climate.range","climate",[
+              {id:"temperature_range",labels:{en:"Set temperature range"},parameters:{
+                target_temp_low:{type:"number",min:7,max:35,step:0.5},
+                target_temp_high:{type:"number",min:7,max:35,step:0.5}
+              }},
             ]],
             ["alarm_control_panel.demo","Alarm","alarm_control_panel.demo","general",[
               {id:"alarm_arm_home",labels:{en:"Arm home"},
@@ -166,6 +173,8 @@ with sync_playwright() as pw:
             classification:{category}, availability:state==="unavailable"?"unavailable":"available", measurements:["state"],
             device_id:id.includes(".hub")?"device:hub":id, diagnostic:id==="sensor.hub_diagnostic",
             read_only:id.startsWith("sensor."),
+            actions:id.startsWith("switch.")?
+              [{id:"turn_on",labels:{en:"Turn on"},parameters:{}}]:[],
           }));
           const states=items.map(([id,name,area,category,icon,state])=>({
             entity_id:id,state,attributes:{friendly_name:name},
@@ -174,8 +183,8 @@ with sync_playwright() as pw:
           state.adaptiveCatalog={devices:[{id:"device:hub",name:"Test Hub"}],rooms:[{id:"office",name:"Office"},{id:"hall",name:"Hall"}],capabilities:caps,
             systems:[{category:"lighting",labels:{en:"Lighting"},capability_ids:["switch.desk","light.hall","switch.hub"]},
               {category:"fans",labels:{en:"Fans"},capability_ids:["fan.desk"]}]};
-          state.stevoraManifest={entities:["switch.desk","switch.hub"].map(entity_id=>({entity_id,available_controls:["toggle"]})),
-            controllable_entities:["switch.desk","switch.hub"]};
+          state.stevoraManifest={entities:[],controllable_entities:[]};
+          state.adaptiveCatalog.installation_id="test-home";
           state.connected=true;
           window.deviceCalls=[];
           state.ws={readyState:WebSocket.OPEN,send(raw){
@@ -184,10 +193,22 @@ with sync_playwright() as pw:
             clearTimeout(pending.timer);
             state.pending.delete(request.id);
             window.deviceCalls.push(request);
-            pending.resolve({});
+            if(request.type!=="stevora/os/v2/experience/action"){
+              pending.reject(Error("Fixture has no follow-up snapshot"));
+              return;
+            }
+            pending.resolve({installation_id:request.installation_id,request_id:request.request_id,status:"accepted"});
           }};
           state.view="lighting";
           nav();
+          document.querySelector("#screen").innerHTML=renderAdaptive();
+        },
+        liveDemo({catalog,manifest,states},view){
+          this.render();
+          state.adaptiveCatalog=catalog;
+          state.stevoraManifest=manifest;
+          state.adaptiveStates=new Map(states.map(e=>[e.entity_id,e]));
+          state.view=view;state.room="";state.filter="";
           document.querySelector("#screen").innerHTML=renderAdaptive();
         },
         filter(query) {
@@ -355,13 +376,13 @@ with sync_playwright() as pw:
     expect(memory_page.locator('[data-view="system:fans"]')).to_have_text("🌀 Fans")
     expect(memory_page.locator("#screen select[name=category]")).to_have_count(0)
     memory_page.get_by_role("button",name="Desk light").click()
-    assert memory_page.evaluate("deviceCalls.map(call => [call.domain,call.service,call.target.entity_id])") == [
-        ["switch", "turn_on", "switch.desk"],
-    ]
-    expect(memory_page.get_by_role("dialog")).to_have_count(0)
+    desk = memory_page.get_by_role("dialog", name="Desk light")
+    desk.get_by_role("button", name="Turn on", exact=True).click()
+    assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.desk"
+    desk.get_by_role("button", name="Close", exact=True).click()
     memory_page.get_by_role("button",name="Hall light").click()
     expect(memory_page.get_by_role("dialog")).to_be_visible()
-    expect(memory_page.get_by_role("heading",name="Hall light · Hall")).to_be_visible()
+    expect(memory_page.get_by_role("heading",name="Hall light")).to_be_visible()
     memory_page.get_by_role("dialog").get_by_role("button", name="Close").click()
     memory_page.evaluate('controlTest.filter("Reading 7")')
     expect(memory_page.locator('[data-physical-device]')).to_have_count(1)
@@ -374,10 +395,36 @@ with sync_playwright() as pw:
     hub.get_by_text("Diagnostics and configuration",exact=True).click()
     expect(hub.get_by_text("Unavailable",exact=True)).to_be_visible()
     hub.get_by_role("button",name="Turn on",exact=True).click()
-    assert memory_page.evaluate("deviceCalls.at(-1).target.entity_id") == "switch.hub"
+    assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.hub"
     memory_page.evaluate("controlTest.removeReading()")
     expect(hub.get_by_role("heading",name="Reading 0",exact=True)).to_be_hidden()
     hub.get_by_role("button",name="Close").click()
+    memory_page.evaluate("controlTest.mediaAndVacuum()")
+    memory_page.locator('[data-detail="climate.range"]').click()
+    appliance.get_by_label("Lower setpoint", exact=True).fill("20.5")
+    appliance.get_by_label("Upper setpoint", exact=True).fill("24.5")
+    appliance.get_by_role("button", name="Set temperature range", exact=True).click()
+    assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {
+        "target_temp_low":20.5, "target_temp_high":24.5,
+    }
+    appliance.get_by_role("button", name="Close", exact=True).click()
+    if demo_path := os.environ.get("STEVORA_DEMO_UI_FIXTURE"):
+        demo = json.loads(Path(demo_path).read_text())
+        rows = [row for row in demo["matrix"] if row["actions"]]
+        for row in rows:
+            memory_page.evaluate("data=>controlTest.liveDemo(data, 'devices')", demo)
+            memory_page.locator('[data-detail="'+row["id"]+'"]').click()
+            dialog = memory_page.get_by_role("dialog")
+            expect(dialog).to_be_visible()
+            expect(dialog.locator("form")).to_have_count(len(row["actions"]))
+            dialog.locator(".sheet-close").click()
+        memory_page.evaluate("data=>controlTest.liveDemo(data, 'climate')", demo)
+        for row in (item for item in rows if item["category"] == "climate"):
+            memory_page.locator('[data-detail="'+row["id"]+'"]').click()
+            dialog = memory_page.get_by_role("dialog")
+            expect(dialog.locator("form")).to_have_count(len(row["actions"]))
+            dialog.locator(".sheet-close").click()
+        print(f"Live catalog replay: {len(rows)} entities with controls")
     fixture = {
         "installed_version": "1.1.1", "channel": "LAB", "publisher_configured": True,
         "manual_upload_allowed": False, "status": "idle", "phase": "current",
