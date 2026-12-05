@@ -22,6 +22,15 @@ LABELS = {
     "binary_sensors": ("Binary sensors", "Двоични сензори"), "locks": ("Locks", "Ключалки"),
 }
 ACTION_LABELS = {
+    "volume_up": ("Volume up", "Увеличи звука"), "volume_down": ("Volume down", "Намали звука"),
+    "media_previous_track": ("Previous track", "Предишна песен"),
+    "media_next_track": ("Next track", "Следваща песен"),
+    "media_stop": ("Stop playback", "Спри възпроизвеждането"),
+    "sound_mode": ("Sound mode", "Режим на звука"),
+    "start": ("Start cleaning", "Стартирай почистване"), "pause": ("Pause cleaning", "Паузирай почистването"),
+    "stop": ("Stop cleaning", "Спри почистването"), "return_to_base": ("Return to dock", "Върни в станцията"),
+    "locate": ("Locate vacuum", "Намери прахосмукачката"), "clean_spot": ("Spot clean", "Почисти участъка"),
+    "fan_speed": ("Suction mode", "Мощност на засмукване"),
     "turn_on": ("Turn on", "Включи"), "turn_off": ("Turn off", "Изключи"),
     "open_cover": ("Open", "Отвори"), "close_cover": ("Close", "Затвори"),
     "stop_cover": ("Stop", "Спри"), "media_play_pause": ("Play or pause", "Пусни или паузирай"),
@@ -57,7 +66,13 @@ NO_PARAMETER = {
     "light": {"toggle": ("turn_on", "turn_off")},
     "switch": {"toggle": ("turn_on", "turn_off")},
     "fan": {"toggle": ("turn_on", "turn_off")},
-    "media_player": {"play_pause": ("media_play_pause",)},
+    "media_player": {
+        "play_pause": ("media_play_pause",), "turn_on": ("turn_on",), "turn_off": ("turn_off",),
+        "volume_up": ("volume_up",), "volume_down": ("volume_down",),
+        "previous_track": ("media_previous_track",), "next_track": ("media_next_track",),
+        "media_stop": ("media_stop",),
+    },
+    "vacuum": {action: (action,) for action in ("start", "pause", "stop", "return_to_base", "locate", "clean_spot")},
     "cover": {"open": ("open_cover",), "close": ("close_cover",), "stop": ("stop_cover",)},
 }
 OPTIONS = {
@@ -67,7 +82,9 @@ OPTIONS = {
                 "preset_mode": ("set_preset_mode", "preset_modes")},
     "fan": {"preset_mode": ("set_preset_mode", "preset_modes")},
     "light": {"effect": ("turn_on", "effect_list")},
-    "media_player": {"source": ("select_source", "source_list")},
+    "media_player": {"source": ("select_source", "source_list"),
+                     "sound_mode": ("select_sound_mode", "sound_mode_list")},
+    "vacuum": {"fan_speed": ("set_fan_speed", "fan_speed_list")},
 }
 NUMERIC = {
     "light": {"brightness": ("turn_on", "brightness_pct", 100)},
@@ -82,6 +99,7 @@ MEASUREMENTS = {
     "cover": ("current_position", "current_tilt_position"),
     "fan": ("percentage",), "light": ("brightness", "color_temp_kelvin"),
     "media_player": ("volume_level",),
+    "vacuum": ("fan_speed", "battery_level"),
 }
 METADATA_ATTRIBUTES = frozenset({
     "device_class", "state_class", "unit_of_measurement", "supported_features",
@@ -119,7 +137,7 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
                 "id": action_id, "service": f"{domain}.{service}",
                 "parameters": parameters or {},
                 "labels": dict(zip(("en", "bg"), ACTION_LABELS[action_id])),
-                "confirmation_required": domain in {"switch", "cover", "climate", "automation"},
+                "confirmation_required": domain in {"switch", "cover", "climate", "automation", "vacuum"},
             })
 
     if domain == "automation":

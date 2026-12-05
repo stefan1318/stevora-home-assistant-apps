@@ -30,6 +30,7 @@ class AdaptiveCatalogTests(unittest.TestCase):
         pkg.__path__ = [str(Path(__file__).resolve().parents[2] / "custom_components/stevora")]
         with patch.dict(sys.modules, {pkg.__name__: pkg}):
             cls.catalog = importlib.import_module(pkg.__name__ + ".adaptive_catalog")
+            cls.controls = importlib.import_module(pkg.__name__ + ".device_capabilities")
             cls.experience = importlib.import_module(pkg.__name__ + ".experience")
             cls.receipts = importlib.import_module(pkg.__name__ + ".action_receipts")
 
@@ -40,6 +41,41 @@ class AdaptiveCatalogTests(unittest.TestCase):
             {"installation_id": "test", "entities": items, "controllable_entities": control, "rooms": []},
             lookup, services, overrides or {}, "bg", configuration_revision=revision,
         )
+
+    def test_tv_and_vacuum_controls_follow_features_services_and_permissions(self):
+        tv = state("media_player.tv", "off", supported_features=128|256|4|1024|2048, source_list=["HDMI"])
+        robot = state("vacuum.robot", "docked", supported_features=8192|4|8|16|32,
+                      fan_speed_list=["Quiet", "Turbo"])
+        controls = self.controls
+        states = {tv.entity_id: tv, robot.entity_id: robot}
+        rows = [entity(key, key, key, controls.available_controls(key, value))
+                for key, value in states.items()]
+        result = self.build(rows, states, control=states,
+                            services=lambda domain, service: service != "volume_down")
+        actions = {item["entity_id"]: {a["id"]: a for a in item["actions"]}
+                   for item in result["capabilities"]}
+        media = actions[tv.entity_id]
+        self.assertEqual(set(media), {"turn_on", "turn_off", "volume", "volume_up", "source"})
+        self.assertEqual(media["volume"]["service"], "media_player.volume_set")
+        self.assertTrue(self.catalog.valid_parameters({"volume_level": 0.41}, media["volume"]["parameters"]))
+        self.assertFalse(self.catalog.valid_parameters({"volume_level": 41}, media["volume"]["parameters"]))
+        vacuum = actions[robot.entity_id]
+        self.assertEqual(set(vacuum), {"start", "pause", "stop", "return_to_base", "fan_speed"})
+        self.assertEqual(vacuum["start"]["service"], "vacuum.start")
+        self.assertTrue(vacuum["start"]["confirmation_required"])
+        self.assertFalse(self.catalog.valid_parameters({"fan_speed": "Invalid"}, vacuum["fan_speed"]["parameters"]))
+        self.assertEqual(controls.available_controls("vacuum.basic",
+                         state("vacuum.basic", supported_features=4096)), [])
+        self.assertEqual(controls.available_controls("media_player.step",
+                         state("media_player.step", supported_features=1024)), ["volume_down", "volume_up"])
+        self.assertEqual(controls.available_controls("media_player.on",
+                         state("media_player.on", supported_features=128)), ["turn_on"])
+        self.assertTrue(all(not item["actions"] for item in self.build(rows, states)["capabilities"]))
+        self.assertTrue(all(not item["actions"] for item in self.build(
+            rows, {key: state(key, "unavailable") for key in states}, control=states)["capabilities"]))
+        rows[0]["controls"] = ["source"]
+        self.assertEqual([a["id"] for a in self.build(rows, states, control=states)["capabilities"][0]["actions"]],
+                         ["source"])
 
     def test_command_receipts_keep_pending_requests_and_scope_completed_ids(self):
         time = [0]

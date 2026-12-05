@@ -50,7 +50,7 @@ async def rooms_get(hass, connection, msg):
     reasons = {item["entity_id"]: item["reason"] for item in manifest["discovery_diagnostics"]["entities"]}
     inventory = []
     for entity in registry.entities.values():
-        if entity.entity_id.split(".", 1)[0] not in ("climate", "light", "switch", "cover", "media_player", "sensor", "binary_sensor", "fan", "lock", "number", "select"):
+        if entity.entity_id.split(".", 1)[0] not in ("climate", "light", "switch", "cover", "media_player", "sensor", "binary_sensor", "fan", "lock", "number", "select", "vacuum"):
             continue
         inventory.append({
             "entity_id": entity.entity_id,

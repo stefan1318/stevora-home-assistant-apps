@@ -100,6 +100,36 @@ with sync_playwright() as pw:
         }
       };
       window.controlTest = {
+        mediaAndVacuum(){
+          this.render();
+          state.view="devices";
+          state.adaptiveCatalog.installation_id="test-home";
+          for(const [id,name,device,category,actions] of [
+            ["media_player.tv","TV","media_player.tv","media",[
+              {id:"turn_on",labels:{en:"Turn on"},parameters:{}},
+              {id:"volume",labels:{en:"Volume"},parameters:{volume_level:{type:"number",min:0,max:1}}},
+            ]],
+            ["vacuum.robot","Vacuum","device:robot","general",[
+              {id:"start",labels:{en:"Start cleaning"},parameters:{},confirmation_required:true},
+            ]],
+            ["sensor.robot_battery","Robot battery","device:robot","general",[]],
+          ]){
+            state.adaptiveCatalog.capabilities.push({id,entity_id:id,device_id:device,area_id:"office",
+              names:{en:name},classification:{category},availability:"available",read_only:!actions.length,actions});
+            state.adaptiveStates.set(id,{entity_id:id,state:"off",attributes:{volume_level:0.23}});
+          }
+          state.adaptiveCatalog.devices.push({id:"device:robot",name:"Cleaning robot"});
+          state.ws.send=raw=>{
+            const request=JSON.parse(raw);
+            const pending=state.pending.get(request.id);
+            clearTimeout(pending.timer);state.pending.delete(request.id);
+            if(request.type==="stevora/os/v2/experience/action"){
+              window.deviceCalls.push(request);
+              pending.resolve({installation_id:request.installation_id,request_id:request.request_id,status:"accepted"});
+            }else pending.reject(Error("Fixture has no follow-up snapshot"));
+          };
+          document.querySelector("#screen").innerHTML=renderAdaptive();
+        },
         climate(){
           this.render();
           const catalog=state.adaptiveCatalog;
@@ -213,6 +243,24 @@ with sync_playwright() as pw:
         automations() { document.querySelector("#screen").innerHTML=entityScreen("automations"); },
       };
     """))
+    memory_page.evaluate("controlTest.mediaAndVacuum()")
+    memory_page.locator('[data-detail="media_player.tv"]').click()
+    appliance=memory_page.get_by_role("dialog")
+    expect(appliance.get_by_role("button",name="Turn on",exact=True)).to_be_visible()
+    volume=appliance.get_by_label("Volume (%)", exact=True)
+    expect(volume).to_have_value("23")
+    volume.fill("41")
+    appliance.get_by_role("button",name="Volume",exact=True).click()
+    assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"volume_level":0.41}
+    appliance.get_by_role("button",name="Close",exact=True).click()
+    memory_page.locator('[data-physical-device="device:robot"]').click()
+    start=appliance.get_by_role("button",name="Start cleaning",exact=True)
+    start.click()
+    assert memory_page.evaluate("deviceCalls.length") == 1
+    memory_page.once("dialog", lambda dialog: dialog.accept())
+    start.click()
+    assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "start"
+    appliance.get_by_role("button",name="Close",exact=True).click()
     memory = memory_page.locator('[data-view="memory"]')
     memory_page.evaluate("memoryTest.load(true, false)")
     expect(memory).to_have_count(0)

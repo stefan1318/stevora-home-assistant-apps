@@ -273,9 +273,15 @@
   function latestEntity(id){
     return state.entities.find(x=>x.entity_id===id);
   }
+  function usesExperienceControls(item){
+    const domain=item.semantic_type||item.entity_id.split(".")[0];
+    const specialized=["light","switch","fan","climate","cover"].includes(domain);
+    return item.advanced_child==="backlight"||item.classification?.category==="energy"||
+      domain==="media_player"||domain==="vacuum"||(!specialized&&Boolean(item.actions?.length));
+  }
   async function deviceDetails(id){
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
-    if(item?.classification?.category==="energy"){openPhysicalDevice(item.device_id);return;}
+    if(item&&usesExperienceControls(item)){openPhysicalDevice(item.device_id);return;}
     const profile=deviceProfile(id);
     const live=()=>item ? state.adaptiveStates.get(id) : latestEntity(id);
     const entity=()=>live() || (item ? {entity_id:id,state:item.availability,attributes:{}} : null);
@@ -331,7 +337,7 @@
         row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
         entity,profile,canControl,call,tr,temperatureUnit:state.temperatureUnit,
         observations:row.measurements,technical,
-        ...(advanced||row.classification?.category==="energy"?{panel:()=>experienceControlPanel(current,entity,socket)}:{})};
+        ...(usesExperienceControls(row)?{panel:()=>experienceControlPanel(current,entity,socket)}:{})};
     });
     openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
       members,tr,active:()=>state.connected&&state.ws===socket&&lookup().length>0});
@@ -344,7 +350,8 @@
     let renderedActions=null;
     function refresh(){
       const item=current(),snapshot=entity();
-      if(!item||!snapshot)return;
+      content.hidden=!item||!snapshot;
+      if(content.hidden)return;
       status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
       const actions=state.connected&&state.ws===socket?item.actions:[],signature=JSON.stringify(actions||[]);
       if(renderedActions===signature)return;
@@ -364,12 +371,19 @@
           input=document.createElement(spec.type==="enum"?"select":"input");
           if(spec.type==="enum"){
             for(const value of spec.options||[])input.add(new Option(value,value));
+            if(spec.options.includes(snapshot.attributes?.[key]))input.value=snapshot.attributes[key];
           }else if(spec.type==="rgb"){
             input.type="color";
             const rgb=snapshot.attributes?.rgb_color;
             if(Array.isArray(rgb)&&rgb.length===3)input.value="#"+rgb.map(value=>value.toString(16).padStart(2,"0")).join("");
           }else{
-            input.type="number";input.min=String(spec.min);input.max=String(spec.max);input.step=String(spec.step||"any");
+            input.type="number";
+            const scale=key==="volume_level"?100:1;
+            if(scale===100)label.textContent+=" (%)";
+            input.min=String(spec.min*scale);input.max=String(spec.max*scale);
+            input.step=String(scale===100?1:spec.step||"any");
+            if(Number.isFinite(snapshot.attributes?.[key]))
+              input.value=String(scale===100?Math.round(snapshot.attributes[key]*scale):snapshot.attributes[key]);
           }
           input.required=true;label.append(input);row.append(label);
         }
@@ -381,9 +395,9 @@
           let value=null;
           if(spec?.type==="enum")value=input.value;
           else if(spec?.type==="rgb")value=[1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
-          else if(input)value=input.valueAsNumber;
+          else if(input)value=input.valueAsNumber/(key==="volume_level"?100:1);
           const label=active.names?.[locale]||active.entity_id;
-          if(!confirm(button.textContent+" · "+label+(input?" · "+value:"")+"?"))return;
+          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input?" · "+input.value:"")+"?"))return;
           const id=active.entity_id;
           state.deviceCommands.add(id);button.disabled=true;
           error.textContent=tr("Изчакване на Hub…","Waiting for Hub…");
