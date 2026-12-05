@@ -91,12 +91,25 @@ def controls_for_domain(domain, state):
             if has(flag):
                 controls.add(key)
     elif domain == "media_player":
+        # Home Assistant MediaPlayerEntityFeature and VacuumEntityFeature.
+        for key, flag in (("turn_on", 128), ("turn_off", 256), ("volume", 4),
+                          ("volume_up", 1024), ("volume_down", 1024),
+                          ("previous_track", 16), ("next_track", 32), ("media_stop", 4096)):
+            if has(flag):
+                controls.add(key)
         if has(1) or has(16384):
             controls.add("play_pause")
-        if has(4):
-            controls.add("volume")
         if has(2048) and seq("source_list"):
             controls.add("source")
+        if has(65536) and seq("sound_mode_list"):
+            controls.add("sound_mode")
+    elif domain == "vacuum":
+        for key, flag in (("start", 8192), ("pause", 4), ("stop", 8),
+                          ("return_to_base", 16), ("locate", 512), ("clean_spot", 1024)):
+            if has(flag):
+                controls.add(key)
+        if has(32) and seq("fan_speed_list"):
+            controls.add("fan_speed")
     elif domain == "number" and all(present(key) for key in ("min", "max", "step")):
         controls.add("set_value")
     elif domain == "select" and seq("options"):

@@ -15,7 +15,11 @@ ALLOWED_CONTROLS = {
     "fan": frozenset({"toggle", "percentage", "preset_mode", "oscillate", "direction"}),
     "climate": frozenset({"temperature", "hvac_mode", "fan_mode", "preset_mode", "swing_mode"}),
     "cover": frozenset({"open", "close", "stop", "position", "tilt"}),
-    "media_player": frozenset({"play_pause", "volume", "source"}),
+    "media_player": frozenset({
+        "play_pause", "volume", "source", "turn_on", "turn_off", "volume_up", "volume_down",
+        "previous_track", "next_track", "media_stop", "sound_mode",
+    }),
+    "vacuum": frozenset({"start", "pause", "stop", "return_to_base", "locate", "clean_spot", "fan_speed"}),
     "lock": frozenset({"lock", "unlock"}),
     "automation": frozenset({"enable", "disable", "trigger"}),
     "number": frozenset({"set_value"}),
