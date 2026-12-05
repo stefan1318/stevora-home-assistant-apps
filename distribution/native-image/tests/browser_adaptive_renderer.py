@@ -117,7 +117,9 @@ with sync_playwright() as pw:
           ]){
             state.adaptiveCatalog.capabilities.push({id,entity_id:id,device_id:device,area_id:"office",
               names:{en:name},classification:{category},availability:"available",read_only:!actions.length,actions});
-            state.adaptiveStates.set(id,{entity_id:id,state:"off",attributes:{volume_level:0.23}});
+            const currentState=id.startsWith("vacuum.")?"unknown":"off";
+            state.adaptiveStates.set(id,{entity_id:id,state:currentState,attributes:{volume_level:0.23}});
+            if(currentState==="unknown")state.adaptiveCatalog.capabilities.at(-1).availability="unknown";
           }
           state.adaptiveCatalog.devices.push({id:"device:robot",name:"Cleaning robot"});
           state.ws.send=raw=>{

@@ -180,7 +180,8 @@ def metadata_signature(state):
     """Ignore ordinary telemetry ticks, which arrive through the scoped HA stream."""
     attrs = state.attributes if state is not None else {}
     domain = state.entity_id.partition(".")[0] if state is not None else ""
-    return (availability(state), is_backlight_entity(attrs.get("friendly_name")),
+    return (availability(state), state.state if domain == "vacuum" else None,
+            is_backlight_entity(attrs.get("friendly_name")),
             tuple((key, attrs.get(key)) for key in sorted(METADATA_ATTRIBUTES)),
             tuple(key for key in MEASUREMENTS.get(domain, ()) if attrs.get(key) is not None))
 
@@ -296,6 +297,23 @@ def valid_parameters(parameters, schema):
     return True
 
 
+def live_controls(domain, state, controls):
+    """Match HA Vacuum More Info state gates without treating unknown as offline."""
+    if domain != "vacuum":
+        return controls if availability(state) == "available" else ()
+    if state is None or state.state == "unavailable":
+        return ()
+    disabled = {
+        "cleaning": {"start"},
+        "on": {"start"},
+        "docked": {"pause", "stop"},
+        "off": {"pause", "stop"},
+        "idle": {"pause", "stop"},
+        "returning": {"pause", "return_to_base"},
+    }.get(state.state, {"pause"})
+    return [control for control in controls if control not in disabled]
+
+
 def group_availability(members):
     statuses = {member["availability"] for member in members}
     if len(statuses) == 1:
@@ -341,7 +359,8 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
         explicit_energy = energy and source == "admin" and item["controls"] is not None
         if energy and not explicit_energy:
             controls = []
-        if (entity_id in controllable and availability(state) == "available"
+        controls = live_controls(domain, state, controls)
+        if (entity_id in controllable and controls
                 and (item["entity_category"] is None or advanced or
                      (explicit_energy and item["entity_category"] == "config"))
                 and item["layout"] != "info"):

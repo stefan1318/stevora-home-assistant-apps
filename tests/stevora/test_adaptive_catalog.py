@@ -60,7 +60,7 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertTrue(self.catalog.valid_parameters({"volume_level": 0.41}, media["volume"]["parameters"]))
         self.assertFalse(self.catalog.valid_parameters({"volume_level": 41}, media["volume"]["parameters"]))
         vacuum = actions[robot.entity_id]
-        self.assertEqual(set(vacuum), {"start", "pause", "stop", "return_to_base", "fan_speed"})
+        self.assertEqual(set(vacuum), {"start", "return_to_base", "fan_speed"})
         self.assertEqual(vacuum["start"]["service"], "vacuum.start")
         self.assertTrue(vacuum["start"]["confirmation_required"])
         self.assertFalse(self.catalog.valid_parameters({"fan_speed": "Invalid"}, vacuum["fan_speed"]["parameters"]))
@@ -76,6 +76,28 @@ class AdaptiveCatalogTests(unittest.TestCase):
         rows[0]["controls"] = ["source"]
         self.assertEqual([a["id"] for a in self.build(rows, states, control=states)["capabilities"][0]["actions"]],
                          ["source"])
+
+    def test_vacuum_unknown_state_keeps_supported_commands(self):
+        entity_id = "vacuum.robot"
+        attributes = {"supported_features": 12344, "fan_speed_list": ["Quiet", "High"]}
+        values = {
+            "unknown": {"start", "stop", "return_to_base", "fan_speed"},
+            "cleaning": {"stop", "return_to_base", "fan_speed"},
+            "returning": {"start", "stop", "fan_speed"},
+            "docked": {"start", "return_to_base", "fan_speed"},
+            "unavailable": set(),
+        }
+        for state_name, actions in values.items():
+            snapshot = state(entity_id, state_name, **attributes)
+            item = entity(entity_id, "robot", controls=self.controls.available_controls(entity_id, snapshot))
+            result, = self.build([item], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+            self.assertEqual({action["id"] for action in result["actions"]}, actions)
+            if state_name == "unknown":
+                self.assertEqual(result["availability"], "unknown")
+                self.assertTrue(all(action["confirmation_required"] for action in result["actions"]))
+                self.assertTrue(self.build([item], {entity_id: snapshot})["capabilities"][0]["read_only"])
+        self.assertNotEqual(self.catalog.metadata_signature(state(entity_id, "docked", **attributes)),
+                            self.catalog.metadata_signature(state(entity_id, "cleaning", **attributes)))
 
     def test_new_domains_expose_only_typed_and_supported_actions(self):
         matrix = {
