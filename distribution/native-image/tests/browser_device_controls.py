@@ -32,15 +32,26 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="Close").click()
     page.evaluate("""async () => {
       const entity={entity_id:'climate.test',name:'AC',available_controls:[]};
-      const manager=createStevoraManagement({tr:(bg,en)=>en,refresh:async()=>{},
+      const manager=createStevoraManagement({tr:(bg,en)=>en,currentLanguage:()=>"en",refresh:async()=>{},
         call:async msg=>{
           if(msg.type==='stevora/admin/rooms/get')
             return {revision:1,rooms:[],entities:[entity],device_profiles:{}};
-          window.saved=msg.profiles['climate.test'].icon;
+          if(msg.type==='config/entity_registry/list')
+            return [{entity_id:'climate.test',device_id:'ac'}];
+          if(msg.type==='config/device_registry/list')
+            return [{id:'ac',name:'Living room AC'}];
+          if(msg.type==='stevora/admin/devices/update'){
+            window.saved=msg.profiles['climate.test'].icon;
+            return;
+          }
+          throw new Error('Unexpected request: '+msg.type);
         }});
       await manager.run('devices');
     }""")
-    page.get_by_role("button", name="Edit").click()
+    expect(page.get_by_label("Physical device").locator("option")).to_have_text(["Living room AC"])
+    page.get_by_role("button", name="Open", exact=True).click()
+    expect(page.get_by_label("Entity").locator("option")).to_have_text(["AC · climate.test"])
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_role("radio", name="Air conditioner").check()
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_role("dialog")).to_have_count(0)

@@ -88,10 +88,53 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Продължи","Continue"));
   }
+  async function deviceEntities(title, edit){
+    const [config, registrations, devices]=await Promise.all([
+      call({type:"stevora/admin/rooms/get"}),
+      call({type:"config/entity_registry/list"}),
+      call({type:"config/device_registry/list"})
+    ]);
+    const entityDevices=new Map(registrations.map(item=>[item.entity_id,item.device_id]));
+    const groups=new Map(devices.filter(device=>device.entry_type!=="service").map(device=>[device.id,{
+      name:device.name_by_user||device.name||device.model||device.id,entities:[]
+    }]));
+    const unassigned={name:l("Обекти без физическо устройство","Entities without a physical device"),entities:[]};
+    for(const entity of config.entities){
+      const parent=config.device_profiles[entity.entity_id]?.backlight_parent;
+      const deviceId=entityDevices.get(parent)||entityDevices.get(entity.entity_id);
+      (groups.get(deviceId)||unassigned).entities.push(entity);
+    }
+    const choices=[...groups].filter(([,group])=>group.entities.length)
+      .sort(([,a],[,b])=>a.name.localeCompare(b.name,currentLanguage()))
+      .map(([id,group])=>[id,group.name]);
+    function chooseEntity(group){
+      const members=group.entities.map(entity=>[
+        entity.entity_id,entity.name+" · "+entity.entity_id
+      ]);
+      editor(group.name,[pick("entity",l("Обект","Entity"),members,members[0][0])],({entity})=>{
+        edit(config,group.entities.find(item=>item.entity_id===entity));
+      },l("Редактирай","Edit"));
+    }
+    if(!choices.length){
+      if(unassigned.entities.length)chooseEntity(unassigned);
+      else showResult(title,l("Няма обекти за настройване.","No entities to configure."));
+      return;
+    }
+    editor(title,[pick("device",l("Физическо устройство","Physical device"),choices,choices[0][0])],
+      ({device})=>chooseEntity(groups.get(device)),l("Отвори","Open"),form=>{
+        if(!unassigned.entities.length)return;
+        const button=document.createElement("button");
+        button.type="button";button.textContent=unassigned.name;
+        button.onclick=()=>{
+          form.closest("dialog").close();
+          chooseEntity(unassigned);
+        };
+        form.append(button);
+      });
+  }
   async function devices(){
-    const s=await call({type:"stevora/admin/rooms/get"});
-    editor(l("Управление на устройства","Device Manager"),[pick("id",l("Устройство","Device"),s.entities.map(x=>[x.entity_id,x.name+" · "+x.entity_id]),s.entities[0]?.entity_id)],({id})=>{
-      const e=s.entities.find(x=>x.entity_id===id);if(!e)throw Error(l("Няма устройства","No devices"));
+    await deviceEntities(l("Управление на устройства","Device Manager"),(s,e)=>{
+      const id=e.entity_id;
       const p=s.device_profiles[id]||{}, available=e.available_controls||[];
       if(e.backlight_candidate){
         const parents=s.entities.filter(item=>item.physical_parent)
@@ -119,7 +162,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         if(v.automatic)delete profile.controls;else profile.controls=available.filter(k=>v[k]);
         await call({type:"stevora/admin/devices/update",expected_revision:s.revision,profiles:{[id]:profile}});await refresh();
       });
-    },l("Редактирай","Edit"));
+    });
   }
   async function localizedDevices(){
     const config=await call({type:"stevora/admin/rooms/get"});
@@ -140,10 +183,19 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
     },l("Редактирай","Edit"));
   }
   async function visibility(){
-    const s=await call({type:"stevora/admin/rooms/get"});
-    editor(l("Видимост на устройство","Device visibility"),[pick("id",l("Устройство","Device"),s.entities.map(x=>[x.entity_id,x.name+" · "+(s.visibility[x.entity_id]||"default")]),s.entities[0]?.entity_id),
-      pick("mode",l("В манифеста","Manifest visibility"),[inherit(),["include",l("Включи","Include")],["exclude",l("Изключи","Exclude")]],"")],async({id,mode})=>{
-      await call({type:"stevora/admin/rooms/update",expected_revision:s.revision,entities:[{entity_id:id,visibility:mode||"default"}]});await refresh();
+    await deviceEntities(l("Видимост на устройство","Device visibility"),(s,e)=>{
+      const modes=[["default",l("Автоматично","Automatic")],["exclude",l("Изключи","Exclude")]];
+      if(!e.disabled&&!e.hidden)modes.splice(1,0,["include",l("Включи","Include")]);
+      const current=s.visibility[e.entity_id]||"default";
+      if(!modes.some(([mode])=>mode===current)){
+        modes.push([current,l("Запазена настройка (блокирана от HA)","Saved setting (blocked by HA)")]);
+      }
+      editor(e.name,[pick("mode",l("В манифеста","Manifest visibility"),modes,current)],async({mode})=>{
+        if(mode===current)return;
+        await call({type:"stevora/admin/rooms/update",expected_revision:s.revision,
+          entities:[{entity_id:e.entity_id,visibility:mode}]});
+        await refresh();
+      });
     });
   }
   async function assist(){

@@ -108,6 +108,23 @@ with sync_playwright() as pw:
     entry['title']=m['title']
    if typ=='config_entries/disable':
     entry['disabled_by']=m['disabled_by']
+   vals['config/device_registry/list']=[
+    {'id':'lamp','name':'Factory name','name_by_user':'Workbench lamp'},
+    {'id':'panel','name':'Wall controls'},
+    {'id':'service','name':'Cloud service','entry_type':'service'},
+   ]
+   vals['config/entity_registry/list']=[
+    {'entity_id':'light.test','device_id':'lamp'}, {'entity_id':'sensor.watts','device_id':'lamp'},
+    {'entity_id':'switch.wall','device_id':'panel'}, {'entity_id':'light.backlight','device_id':None},
+    {'entity_id':'sensor.cloud','device_id':'service'},
+   ]
+   vals['stevora/admin/rooms/get']={'revision':9,'rooms':[],'visibility':{'sensor.watts':'exclude'},
+    'device_profiles':{'light.backlight':{'backlight_parent':'switch.wall'}},'entities':[
+     device, {'entity_id':'sensor.watts','name':'Power'},
+     {'entity_id':'switch.wall','name':'Wall switch','physical_parent':True},
+     {'entity_id':'light.backlight','name':'Backlight','backlight_candidate':True},
+     {'entity_id':'sensor.cloud','name':'Cloud reading'},
+    ]}
    vals['config_entries/get']=[entry]
    vals['config_entries/get_single']={'config_entry':entry}
    vals['config_entries/update']={'config_entry':entry,'require_restart':False}
@@ -211,6 +228,42 @@ with sync_playwright() as pw:
  page.mouse.click(3, 3)
  expect(dialog).to_have_count(0)
  assert any(e.get('service_data')=={'brightness_pct':100} and e['target']=={'entity_id':'light.test'} for e in events)
+ page.locator('[data-view="system"]').click()
+ page.get_by_role('button',name='Device Manager',exact=True).click()
+ dialog=page.get_by_role('dialog')
+ device_picker=dialog.get_by_label('Physical device')
+ expect(device_picker.locator('option')).to_have_text(['Wall controls','Workbench lamp'])
+ device_picker.select_option('lamp')
+ dialog.get_by_role('button',name='Open',exact=True).click()
+ expect(dialog.get_by_label('Entity').locator('option')).to_have_text(['Desk lamp · light.test','Power · sensor.watts'])
+ dialog.get_by_label('Entity').select_option('sensor.watts')
+ dialog.get_by_role('button',name='Edit',exact=True).click()
+ dialog.get_by_label('STEVORA name').fill('Measured power')
+ dialog.get_by_role('button',name='Save',exact=True).click()
+ expect(dialog).to_have_count(0)
+ assert any(m['type']=='stevora/admin/devices/update' and m['expected_revision']==9
+            and m['profiles']['sensor.watts']['name']=='Measured power' for m in events)
+ page.get_by_role('button',name='Visibility',exact=True).click()
+ dialog.get_by_role('button',name='Entities without a physical device').click()
+ expect(dialog.get_by_label('Entity').locator('option')).to_have_text(['Cloud reading · sensor.cloud'])
+ dialog.get_by_role('button',name='Close',exact=True).click()
+ page.get_by_role('button',name='Visibility',exact=True).click()
+ dialog.get_by_label('Physical device').select_option('panel')
+ dialog.get_by_role('button',name='Open',exact=True).click()
+ expect(dialog.get_by_label('Entity').locator('option')).to_have_text(['Wall switch · switch.wall','Backlight · light.backlight'])
+ dialog.get_by_role('button',name='Close',exact=True).click()
+ page.get_by_role('button',name='Visibility',exact=True).click()
+ dialog.get_by_label('Physical device').select_option('lamp')
+ dialog.get_by_role('button',name='Open',exact=True).click()
+ dialog.get_by_label('Entity').select_option('sensor.watts')
+ dialog.get_by_role('button',name='Edit',exact=True).click()
+ expect(dialog.get_by_label('Manifest visibility')).to_have_value('exclude')
+ dialog.get_by_label('Manifest visibility').select_option('include')
+ dialog.get_by_role('button',name='Save',exact=True).click()
+ expect(dialog).to_have_count(0)
+ assert any(m['type']=='stevora/admin/rooms/update' and m['expected_revision']==9
+            and m['entities']==[{'entity_id':'sensor.watts','visibility':'include'}] for m in events)
+ page.locator('[data-view="devices"]').click()
  device['name']='Renamed from mobile'
  transport['socket'].send(json.dumps({'type':'event','id':transport['subscription'],'event':{'manifest_changed':True}}))
  expect(page.get_by_text('Renamed from mobile',exact=True)).to_be_visible()
