@@ -221,7 +221,7 @@ jobs:
     needs: build-utm
     # The optional branch-only certificate job is skipped during unified LAB builds.
     if: ${{ !cancelled() && needs.build-utm.result == 'success' }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -237,7 +237,10 @@ jobs:
       - name: Boot actual disk with ARM64 UEFI and test the gateway
         env:
           QEMU_BOOT_ATTEMPTS: 300
+          QEMU_CORE_TEST_PYTHON: ${{ runner.temp }}/stevora-core/bin/python
         run: |
+          python3 -m venv "$RUNNER_TEMP/stevora-core"
+          "$QEMU_CORE_TEST_PYTHON" -m pip install websockets==15.0.1
           disk=release/stevora-native-dev4-utm-arm64.qcow2
           xz -dk "$disk.xz"
           qemu-img check -f qcow2 "$disk"
@@ -264,6 +267,7 @@ jobs:
           Target: generic_aarch64 / qemuarm-64 / ARM64 UEFI
           Adaptive Phase 1 and 2 contract and Chromium tests: PASS
           QEMU ARM64 UEFI boot, gateway HTTP and adaptive.js: PASS
+          Core stable HTTP port through 310 seconds and restart: PASS
           UTM/HVF, Core onboarding, production integrations and signed OTA: unverified
           META
           (cd release && sha256sum *.qcow2.xz > SHA256SUMS.txt)

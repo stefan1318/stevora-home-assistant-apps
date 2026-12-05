@@ -1,5 +1,6 @@
 """Regression tests: STEVORA first-boot hook must never corrupt upstream Bash."""
 import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
@@ -29,12 +30,32 @@ class TestDataImagePatch(unittest.TestCase):
             self.assertEqual(patched.count(MODULE.MARKER), 1)
             self.assertEqual(patched.count(MODULE.PINNED_UNMOUNT), 1)
             self.assertIn("native_bootstrap: true", patched)
-            self.assertIn("http:\n  server_port: 8123", patched)
-            self.assertNotIn("server_port: 80\n", patched)
+            configuration = MODULE.HOOK.split("<<'STEVORA_NATIVE_CONFIGURATION'\n")[1].splitlines()
+            self.assertNotIn("http:", configuration)
+            store = MODULE.HOOK.split("<<'STEVORA_HTTP_STORE'\n")[1].splitlines()[0]
+            self.assertEqual(json.loads(store), {
+                "version": 1, "minor_version": 1, "key": "http",
+                "data": {"server_port": 8123},
+            })
             self.assertIn("stevora-custom-components/stevora", patched)
             subprocess.run(["bash", "-n", str(filename)], check=True)
             with self.assertRaisesRegex(ValueError, "already installed"):
                 MODULE.patch(filename)
+
+    def test_imports_pinned_full_core_and_seeds_supervisor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            script = directory / "create-data-partition.sh"
+            script.write_text(BASE.replace("set -e", f"set -e\n{MODULE.DATA_CAPACITY}"))
+            makefile = directory / "hassio.mk"
+            makefile.write_text(f"curl -fsS https://example.test/version.json | {MODULE.LANDING_PAGE}\n")
+            MODULE.patch(script, makefile)
+            self.assertIn(f'.core = "{MODULE.CORE_VERSION}"', makefile.read_text())
+            self.assertNotIn(MODULE.LANDING_PAGE, makefile.read_text())
+            patched = script.read_text()
+            self.assertIn('truncate --size="12288M"', patched)
+            self.assertIn('version: .core, port: 8123, ssl: false', patched)
+            subprocess.run(["bash", "-n", str(script)], check=True)
 
     def test_refuses_unknown_upstream_layout(self):
         with tempfile.TemporaryDirectory() as tmp:

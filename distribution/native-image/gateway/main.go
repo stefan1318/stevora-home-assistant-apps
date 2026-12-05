@@ -113,7 +113,23 @@ func newRouter(staticRoot string,core *url.URL) http.Handler {
   }
   if r.Method!=http.MethodGet && r.Method!=http.MethodHead {http.Error(w,"Method not allowed",405);return}
   if r.URL.Path=="/recovery" {
-    http.Redirect(w,r,"/config/dashboard",http.StatusTemporaryRedirect)
+    probe := *core
+   probe.Path = "/auth/providers"
+   client := &http.Client{Timeout: 2*time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+    return http.ErrUseLastResponse
+   }}
+   req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, probe.String(), nil)
+   if err == nil {
+    response, err := client.Do(req)
+    if err == nil {
+     response.Body.Close()
+     if response.StatusCode == http.StatusOK {
+      http.Redirect(w,r,"/config/dashboard",http.StatusTemporaryRedirect)
+      return
+     }
+    }
+   }
+   http.Error(w, "Core authentication is unavailable on port 8123. Check 'ha core logs' and 'ha supervisor logs' from the local console.", http.StatusServiceUnavailable)
     return
   }
   file:=path.Clean("/"+r.URL.Path)
