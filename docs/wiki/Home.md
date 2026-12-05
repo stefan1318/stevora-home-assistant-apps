@@ -7,7 +7,7 @@
 - [Architecture and cross-platform contracts](Architecture.md)
 - [Installation, development and test builds](Install-and-Build.md)
 - [Release gates, security, troubleshooting](Release-Security-Troubleshooting.md)
-- [README](../../README.md) · [GitHub Actions](../../actions) · [PRs](../../pulls)
+- [README](../../README.md) · [GitHub Actions](https://github.com/stefan1318/stevora-home-assistant-apps/actions) · [PRs](https://github.com/stefan1318/stevora-home-assistant-apps/pulls)
 
 ## Product map
 
