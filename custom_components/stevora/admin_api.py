@@ -44,14 +44,12 @@ async def rooms_get(hass, connection, msg):
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return
     manager = _manager(hass)
-    manifest = build_manifest(hass, entry)
+    manifest = build_manifest(hass, entry, adaptive=True, advanced_children=True)
     registry = entity_registry.async_get(hass)
     included = {item["entity_id"] for item in manifest["entities"]}
     reasons = {item["entity_id"]: item["reason"] for item in manifest["discovery_diagnostics"]["entities"]}
     inventory = []
     for entity in registry.entities.values():
-        if entity.entity_id.split(".", 1)[0] not in ("climate", "light", "switch", "cover", "media_player", "sensor", "binary_sensor", "fan", "lock", "number", "select", "vacuum"):
-            continue
         inventory.append({
             "entity_id": entity.entity_id,
             "backlight_candidate": is_backlight_candidate(entity),

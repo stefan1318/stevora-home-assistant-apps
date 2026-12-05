@@ -344,15 +344,26 @@
   }
   function experienceControlPanel(current,entity,socket){
     const content=document.createElement("div"),status=document.createElement("p"),form=document.createElement("div");
-    const error=document.createElement("p");
+    const error=document.createElement("p"),readings=document.createElement("dl");
     error.setAttribute("role","status");
-    content.append(status,form,error);
+    content.append(status,readings,form,error);
     let renderedActions=null;
     function refresh(){
       const item=current(),snapshot=entity();
       content.hidden=!item||!snapshot;
       if(content.hidden)return;
       status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
+      readings.replaceChildren();
+      for(const key of item.measurements||[]){
+        if(key==="state")continue;
+        const value=snapshot.attributes?.[key];
+        if(!["number","string","boolean"].includes(typeof value))continue;
+        const label=document.createElement("dt"),reading=document.createElement("dd");
+        label.textContent=StevoraAdaptive.label(key,locale);
+        reading.textContent=key==="volume_level"&&typeof value==="number"?Math.round(value*100)+"%":
+          StevoraAdaptive.reading(item,snapshot,key,locale,raw=>consumerState(raw,tr));
+        readings.append(label,reading);
+      }
       const actions=state.connected&&state.ws===socket?item.actions:[],signature=JSON.stringify(actions||[]);
       if(renderedActions===signature)return;
       renderedActions=signature;
@@ -361,7 +372,7 @@
         const fields=Object.entries(action.parameters||{});
         if(fields.length>1)continue;
         const [key,spec]=fields[0]||[];
-        if(spec&&!["enum","number","integer","rgb"].includes(spec.type))continue;
+        if(spec&&!["enum","number","integer","rgb","boolean"].includes(spec.type))continue;
         const row=document.createElement("form"),button=document.createElement("button");
         button.textContent=action.labels?.[locale]||action.id;
         let input;
@@ -372,6 +383,9 @@
           if(spec.type==="enum"){
             for(const value of spec.options||[])input.add(new Option(value,value));
             if(spec.options.includes(snapshot.attributes?.[key]))input.value=snapshot.attributes[key];
+          }else if(spec.type==="boolean"){
+            input.type="checkbox";
+            input.checked=snapshot.attributes?.[key]===true;
           }else if(spec.type==="rgb"){
             input.type="color";
             const rgb=snapshot.attributes?.rgb_color;
@@ -385,7 +399,7 @@
             if(Number.isFinite(snapshot.attributes?.[key]))
               input.value=String(scale===100?Math.round(snapshot.attributes[key]*scale):snapshot.attributes[key]);
           }
-          input.required=true;label.append(input);row.append(label);
+          input.required=spec.type!=="boolean";label.append(input);row.append(label);
         }
         row.append(button);form.append(row);
         row.addEventListener("submit",async event=>{
@@ -394,10 +408,11 @@
           if(!state.connected||state.ws!==socket||!operation||state.deviceCommands.has(active.entity_id))return;
           let value=null;
           if(spec?.type==="enum")value=input.value;
+          else if(spec?.type==="boolean")value=input.checked;
           else if(spec?.type==="rgb")value=[1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
           else if(input)value=input.valueAsNumber/(key==="volume_level"?100:1);
           const label=active.names?.[locale]||active.entity_id;
-          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input?" · "+input.value:"")+"?"))return;
+          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input?" · "+(spec.type==="boolean"?value:input.value):"")+"?"))return;
           const id=active.entity_id;
           state.deviceCommands.add(id);button.disabled=true;
           error.textContent=tr("Изчакване на Hub…","Waiting for Hub…");

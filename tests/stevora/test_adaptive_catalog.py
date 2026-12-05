@@ -77,6 +77,49 @@ class AdaptiveCatalogTests(unittest.TestCase):
         self.assertEqual([a["id"] for a in self.build(rows, states, control=states)["capabilities"][0]["actions"]],
                          ["source"])
 
+    def test_new_domains_expose_only_typed_and_supported_actions(self):
+        matrix = {
+            "valve.water": ({"supported_features": 5, "current_position": 30}, "open_valve", "valve.open_valve"),
+            "water_heater.boiler": ({"supported_features": 5, "min_temp": 30, "max_temp": 70}, "away_mode", "water_heater.set_away_mode"),
+            "humidifier.home": ({"supported_features": 1, "available_modes": ["normal"],
+                                 "min_humidity": 25, "max_humidity": 80}, "humidity", "humidifier.set_humidity"),
+            "lawn_mower.yard": ({"supported_features": 3}, "pause_mowing", "lawn_mower.pause"),
+            "remote.tv": ({}, "turn_on", "remote.turn_on"),
+            "lock.front": ({"supported_features": 1}, "open", "lock.open"),
+            "siren.hall": ({"supported_features": 2}, "turn_off", "siren.turn_off"),
+            "alarm_control_panel.house": ({"supported_features": 2}, "alarm_arm_away", "alarm_control_panel.alarm_arm_away"),
+            "input_number.level": ({"min": 0, "max": 8, "step": 2}, "set_value", "input_number.set_value"),
+            "number.level": ({"min": 0, "max": 8, "step": 2}, "set_value", "number.set_value"),
+            "input_select.mode": ({"options": ["day"]}, "select_option", "input_select.select_option"),
+            "button.test": ({}, "press", "button.press"),
+            "timer.test": ({}, "start_timer", "timer.start"),
+            "counter.test": ({}, "increment", "counter.increment"),
+            "media_player.tv": ({"supported_features": 8}, "volume_mute", "media_player.volume_mute"),
+        }
+        for entity_id, (attributes, action_id, service) in matrix.items():
+            with self.subTest(entity_id=entity_id):
+                snapshot = state(entity_id, **attributes)
+                item = entity(entity_id, "fixture", controls=self.controls.available_controls(entity_id, snapshot))
+                capability, = self.build([item], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+                action = next(a for a in capability["actions"] if a["id"] == action_id)
+                self.assertEqual(action["service"], service)
+                blocked, = self.build([item], {entity_id: snapshot}, control=[entity_id],
+                                      services=lambda *_: False)["capabilities"]
+                self.assertEqual(blocked["actions"], [])
+                if action_id in {"away_mode", "volume_mute"}:
+                    key, = action["parameters"]
+                    self.assertTrue(self.catalog.valid_parameters({key: False}, action["parameters"]))
+                    self.assertFalse(self.catalog.valid_parameters({key: "false"}, action["parameters"]))
+                if action_id == "set_value":
+                    self.assertTrue(self.catalog.valid_parameters({"value": 4}, action["parameters"]))
+                    self.assertFalse(self.catalog.valid_parameters({"value": 3}, action["parameters"]))
+                    config = dict(item, entity_category="config")
+                    blocked, = self.build([config], {entity_id: snapshot}, control=[entity_id])["capabilities"]
+                    self.assertTrue(blocked["read_only"])
+        for entity_id in ("lock.front", "alarm_control_panel.house"):
+            self.assertEqual(self.controls.available_controls(
+                entity_id, state(entity_id, supported_features=255, code_format="number")), [])
+
     def test_command_receipts_keep_pending_requests_and_scope_completed_ids(self):
         time = [0]
         ledger = self.receipts.ActionReceipts(capacity=2, retention=30, clock=lambda: time[0])
