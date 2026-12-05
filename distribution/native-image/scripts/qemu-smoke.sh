@@ -92,6 +92,10 @@ for asset in flows.js qrcode.js controls.js management.js adaptive.js setup.js s
   test -s "${WORKDIR}/$asset"
 done
 curl -sS --fail --max-time 5 http://127.0.0.1:18080/healthz >/dev/null
+if grep -q 'src="/home-location.js"' "${WORKDIR}/page.html"; then
+  curl -sS --fail --max-time 5 http://127.0.0.1:18080/home-location.js > "${WORKDIR}/home-location.js"
+  grep -q 'function addHomeLocationMap' "${WORKDIR}/home-location.js"
+fi
 grep -q 'createStevoraSetup' "${WORKDIR}/setup.js"
 grep -q 'src="/adaptive.js"' "${WORKDIR}/page.html"
 grep -q 'stevora/os/v1/capabilities' "${WORKDIR}/adaptive.js"
