@@ -209,7 +209,13 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
     for control, services in NO_PARAMETER.get(domain, {}).items():
         if control in controls:
             for service in services:
-                add(service, service)
+                parameters = None
+                if domain == "alarm_control_panel" and (
+                    attrs.get("code_format") or attrs.get("code_arm_required")
+                ):
+                    if service == "alarm_disarm" or attrs.get("code_arm_required", True):
+                        parameters = {"code": {"type": "secret", "digits_only": attrs.get("code_format") == "number"}}
+                add(service, service, parameters)
     for control, (service, attribute) in OPTIONS.get(domain, {}).items():
         choices = attrs.get(attribute)
         if control in controls and isinstance(choices, (tuple, list)):
@@ -282,6 +288,11 @@ def valid_parameters(parameters, schema):
         elif field["type"] == "boolean":
             if type(value) is not bool:
                 return False
+        elif field["type"] == "secret":
+            if not isinstance(value, str) or not value.strip() or len(value) > 1024:
+                return False
+            if field.get("digits_only") and not (value.isascii() and value.isdecimal()):
+                return False
         elif field["type"] == "rgb":
             if not isinstance(value, list) or len(value) != 3 or any(
                 type(channel) is not int or not 0 <= channel <= 255 for channel in value
@@ -300,7 +311,10 @@ def valid_parameters(parameters, schema):
 def live_controls(domain, state, controls):
     """Match HA Vacuum More Info state gates without treating unknown as offline."""
     if domain != "vacuum":
-        return controls if availability(state) == "available" else ()
+        status = availability(state)
+        return controls if status == "available" or (
+            status == "unknown" and domain in {"button", "input_button"}
+        ) else ()
     if state is None or state.state == "unavailable":
         return ()
     disabled = {

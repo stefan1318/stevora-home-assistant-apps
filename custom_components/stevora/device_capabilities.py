@@ -153,14 +153,13 @@ def controls_for_domain(domain, state):
         controls.add("select_option")
     elif domain == "automation":
         controls.update(("enable", "disable", "trigger"))
-    elif domain == "alarm_control_panel" and state is not None and not attrs.get("code_format"):
+    elif domain == "alarm_control_panel" and state is not None:
         controls.add("alarm_disarm")
-        if not attrs.get("code_arm_required"):
-            for key, flag in (("alarm_arm_home", 1), ("alarm_arm_away", 2),
-                              ("alarm_arm_night", 4), ("alarm_arm_custom_bypass", 16),
-                              ("alarm_arm_vacation", 32)):
-                if has(flag):
-                    controls.add(key)
+        for key, flag in (("alarm_arm_home", 1), ("alarm_arm_away", 2),
+                          ("alarm_arm_night", 4), ("alarm_arm_custom_bypass", 16),
+                          ("alarm_arm_vacation", 32)):
+            if has(flag):
+                controls.add(key)
     elif domain == "lock" and state is not None and not attrs.get("code_format"):
         controls.update(("lock", "unlock"))
         if has(1):

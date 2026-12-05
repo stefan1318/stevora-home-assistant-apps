@@ -712,13 +712,15 @@ class StevoraHomePanel extends HTMLElement {
     const measurements = (item?.measurements || []).filter(key => key !== "state")
       .map(key => [key, snapshot?.attributes?.[key]])
       .filter(([, value]) => ["number", "string", "boolean"].includes(typeof value));
-    const actions = item?.availability === "available" && snapshot &&
-      !["unknown", "unavailable"].includes(snapshot.state) ? item.actions : [];
+    const actions = snapshot && snapshot.state !== "unavailable" ? (item?.actions || []) : [];
     const forms = actions.map(action => {
       const fields = Object.entries(action.parameters || {}).map(([key, field]) => {
         if (field.type === "enum") return '<label>' + e(key) + '<select required name="' + e(key) +
           '"><option value="">—</option>' + field.options.map(value =>
             '<option value="' + e(value) + '">' + e(value) + '</option>').join("") + '</select></label>';
+        if (field.type === "secret") return '<label>' + e(this.t("Код на алармата", "Alarm code")) +
+          '<input required type="password" autocomplete="off" name="' + e(key) + '"' +
+          (field.digits_only ? ' inputmode="numeric" pattern="[0-9]+"' : '') + '></label>';
         if (!["number", "integer"].includes(field.type)) return null;
         return '<label>' + e(key) + '<input required type="number" name="' + e(key) + '" min="' +
           e(field.min) + '" max="' + e(field.max) + '" step="' +
@@ -1553,13 +1555,14 @@ class StevoraHomePanel extends HTMLElement {
       const item = this.adaptiveCapability(form.dataset.entity);
       const action = item?.actions.find(candidate => candidate.id === form.dataset.adaptiveAction);
       const state = this._hass?.states?.[form.dataset.entity];
-      if (this._mode !== "stevora" || item?.availability !== "available" || !action ||
-          !state || ["unknown", "unavailable"].includes(state.state)) return;
+      if (this._mode !== "stevora" || !action || !state || state.state === "unavailable") return;
       const confirmed = !!action.confirmation_required;
       if (confirmed && !globalThis.confirm(this.t("Изпълнение на действието?", "Run this action?"))) return;
       const parameters = Object.fromEntries(Object.entries(action.parameters || {}).map(([key, field]) => {
-        const value = form.elements.namedItem(key).value;
-        return [key, field.type === "enum" ? value : Number(value)];
+        const input = form.elements.namedItem(key);
+        const value = input.value;
+        if (field.type === "secret") input.value = "";
+        return [key, ["enum", "secret"].includes(field.type) ? value : Number(value)];
       }));
       try {
         await this._hass.callWS({type:"stevora/os/v1/capabilities/action",
