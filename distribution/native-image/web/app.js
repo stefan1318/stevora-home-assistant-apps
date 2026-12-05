@@ -273,23 +273,16 @@
   function latestEntity(id){
     return state.entities.find(x=>x.entity_id===id);
   }
-  function usesExperienceControls(item){
-    const domain=item.semantic_type||item.entity_id.split(".")[0];
-    const specialized=["light","switch","fan","climate","cover"].includes(domain);
-    return item.advanced_child==="backlight"||item.classification?.category==="energy"||
-      domain==="media_player"||domain==="vacuum"||(!specialized&&Boolean(item.actions?.length));
-  }
   async function deviceDetails(id){
     const item=state.adaptiveCatalog?.capabilities.find(row=>row.entity_id===id);
-    if(item&&usesExperienceControls(item)){openPhysicalDevice(item.device_id);return;}
+    if(item){openPhysicalDevice(item.device_id);return;}
     const profile=deviceProfile(id);
-    const live=()=>item ? state.adaptiveStates.get(id) : latestEntity(id);
-    const entity=()=>live() || (item ? {entity_id:id,state:item.availability,attributes:{}} : null);
-    const allowed=()=>Boolean(deviceProfile(id) && state.connected && deviceProfile(id)?.layout!=="info" && controllable(live()));
+    const entity=()=>latestEntity(id);
+    const allowed=()=>Boolean(deviceProfile(id) && state.connected && deviceProfile(id)?.layout!=="info" && controllable(entity()));
     const controls=profile?.controls ?? profile?.available_controls ?? [];
     if(allowed() && profile.layout!=="info" && controls.length===1 && controls[0]==="toggle"
-       && ["on","off"].includes(live().state)){
-      const domain=id.split(".")[0], service=live().state==="on"?"turn_off":"turn_on";
+       && ["on","off"].includes(entity().state)){
+      const domain=id.split(".")[0], service=entity().state==="on"?"turn_off":"turn_on";
       if(state.deviceCommands.has(id))return;
       state.deviceCommands.add(id);
       try{await call({type:"call_service",domain,service,target:{entity_id:id}});}
@@ -298,10 +291,10 @@
     }
     const current=entity();
     if(!current)return;
-    const area=item?.area_id || entityArea(current);
-    const name=[item?.names?.[locale] || info(current),area && areaName(area)].filter(Boolean).join(" · ");
+    const area=entityArea(current);
+    const name=[info(current),area && areaName(area)].filter(Boolean).join(" · ");
     openStevoraDevice({id,entity,profile:()=>deviceProfile(id)||{},canControl:allowed,call,tr,name,
-      temperatureUnit:state.temperatureUnit,observations:item?.measurements});
+      temperatureUnit:state.temperatureUnit});
   }
   function physicalDeviceName(id){
     const device=state.deviceRegistry.find(row=>"device:"+row.id===id);
@@ -324,23 +317,20 @@
           {entity_id:target,state:active.availability==="available"?"unknown":active.availability,
             attributes:{unit_of_measurement:active.unit}}):null;
       };
-      const advanced=row.advanced_child==="backlight";
-      const profile=()=>current()?deviceProfile(target)||{}:null;
-      const technical=!advanced&&isTechnicalCapability(row);
-      const canControl=()=>{
-        const capability=current();
-        return state.ws===socket && state.connected && capability && capability.read_only!==true &&
-          !isTechnicalCapability(capability) && profile()?.layout!=="info" &&
-          controllable(state.adaptiveStates.get(target));
+      return {
+        name:[row.names?.[locale]||info(entity()),
+          row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
+        entity, technical:row.advanced_child!=="backlight"&&isTechnicalCapability(row),
+        panel:()=>experienceControlPanel(current,entity,socket),
       };
-      return {id:target,name:[row.names?.[locale]||info(entity()),
-        row.area_id&&row.area_id!==preferred.area_id?areaName(row.area_id):""].filter(Boolean).join(" · "),
-        entity,profile,canControl,call,tr,temperatureUnit:state.temperatureUnit,
-        observations:row.measurements,technical,
-        ...(usesExperienceControls(row)?{panel:()=>experienceControlPanel(current,entity,socket)}:{})};
     });
-    openStevoraPhysicalDevice({name:physicalDeviceName(id)||preferred.names?.[locale]||info(members[rows.indexOf(preferred)].entity()),
-      members,tr,active:()=>state.connected&&state.ws===socket&&lookup().length>0});
+    const name=physicalDeviceName(id)||preferred.names?.[locale]||preferred.entity_id;
+    const active=()=>state.connected&&state.ws===socket&&lookup().length>0;
+    if(members.length===1 && !members[0].technical){
+      openStevoraDevice({name,id:preferred.entity_id,tr,panel:members[0].panel,active});
+    }else{
+      openStevoraPhysicalDevice({name,members,tr,active});
+    }
   }
   function experienceControlPanel(current,entity,socket){
     const content=document.createElement("div"),status=document.createElement("p"),form=document.createElement("div");
@@ -364,25 +354,26 @@
           StevoraAdaptive.reading(item,snapshot,key,locale,raw=>consumerState(raw,tr));
         readings.append(label,reading);
       }
-      const actions=state.connected&&state.ws===socket?item.actions:[],signature=JSON.stringify(actions||[]);
+      const actions=state.connected&&state.ws===socket&&!item.read_only?item.actions:[];
+      const signature=JSON.stringify(actions||[]);
       if(renderedActions===signature)return;
       renderedActions=signature;
       form.replaceChildren();
       for(const action of actions||[]){
         const fields=Object.entries(action.parameters||{});
-        if(fields.length>1)continue;
-        const [key,spec]=fields[0]||[];
-        if(spec&&!["enum","number","integer","rgb","boolean","secret"].includes(spec.type))continue;
+        if(fields.some(([,spec])=>!["enum","number","integer","rgb","boolean","secret"].includes(spec.type)))continue;
         const row=document.createElement("form"),button=document.createElement("button");
         button.textContent=action.labels?.[locale]||action.id;
-        let input;
-        if(spec){
+        const inputs=fields.map(([key,spec])=>{
           const label=document.createElement("label");
-          label.textContent=button.textContent;
-          input=document.createElement(spec.type==="enum"?"select":"input");
+          label.textContent=fields.length===1?button.textContent:StevoraAdaptive.label(key,locale);
+          const input=document.createElement(spec.type==="enum"?"select":"input");
+          const attrs=snapshot.attributes||{};
           if(spec.type==="enum"){
-            for(const value of spec.options||[])input.add(new Option(value,value));
-            if(spec.options.includes(snapshot.attributes?.[key]))input.value=snapshot.attributes[key];
+            for(const value of spec.options||[])input.add(new Option(consumerState(value,tr),value));
+            const initial=key==="hvac_mode"||item.semantic_type==="select"||item.semantic_type==="input_select"
+              ?snapshot.state:attrs[key];
+            if(spec.options.includes(initial))input.value=initial;
           }else if(spec.type==="boolean"){
             input.type="checkbox";
             input.checked=snapshot.attributes?.[key]===true;
@@ -401,29 +392,39 @@
             if(scale===100)label.textContent+=" (%)";
             input.min=String(spec.min*scale);input.max=String(spec.max*scale);
             input.step=String(scale===100?1:spec.step||"any");
-            if(Number.isFinite(snapshot.attributes?.[key]))
-              input.value=String(scale===100?Math.round(snapshot.attributes[key]*scale):snapshot.attributes[key]);
+            const reading=key==="brightness_pct"&&Number.isFinite(attrs.brightness)?Math.round(attrs.brightness*100/255)
+              :key==="position"?attrs.current_position:key==="tilt_position"?attrs.current_tilt_position:attrs[key];
+            if(Number.isFinite(reading) && reading>=spec.min && reading<=spec.max)
+              input.value=String(scale===100?Math.round(reading*scale):reading);
           }
           input.required=spec.type!=="boolean";label.append(input);row.append(label);
-        }
+          return {key,spec,input};
+        });
         row.append(button);form.append(row);
         row.addEventListener("submit",async event=>{
           event.preventDefault();
           const active=current(),operation=active?.actions?.find(candidate=>candidate.id===action.id);
-          if(!state.connected||state.ws!==socket||!operation||state.deviceCommands.has(active.entity_id))return;
-          let value=null;
-          if(["enum","secret"].includes(spec?.type))value=input.value;
-          else if(spec?.type==="boolean")value=input.checked;
-          else if(spec?.type==="rgb")value=[1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
-          else if(input)value=input.valueAsNumber/(key==="volume_level"?100:1);
+          if(!state.connected||state.ws!==socket||active?.read_only||!operation||
+            state.deviceCommands.has(active.entity_id))return;
+          const values=inputs.map(({key,spec,input})=>{
+            if(["enum","secret"].includes(spec.type))return input.value;
+            if(spec.type==="boolean")return input.checked;
+            if(spec.type==="rgb")return [1,3,5].map(offset=>parseInt(input.value.slice(offset,offset+2),16));
+            return input.valueAsNumber/(key==="volume_level"?100:1);
+          });
           const label=active.names?.[locale]||active.entity_id;
-          if(operation.confirmation_required&&!confirm(button.textContent+" · "+label+(input&&spec.type!=="secret"?" · "+(spec.type==="boolean"?value:input.value):"")+"?"))return;
-          if(spec?.type==="secret")input.value="";
+          const preview=inputs.flatMap(({spec,input},index)=>spec.type==="secret"?[]:
+            [spec.type==="boolean"?values[index]:input.value]);
+          if(operation.confirmation_required&&!confirm([button.textContent,label,...preview].join(" · ")+"?"))return;
+          const parameters=Object.fromEntries(inputs.map(({key,spec,input},index)=>{
+            if(spec.type==="secret")input.value="";
+            return [key,values[index]];
+          }));
           const id=active.entity_id;
           state.deviceCommands.add(id);button.disabled=true;
           error.textContent=tr("Изчакване на Hub…","Waiting for Hub…");
           try{
-            if(await submitExperienceAction(active,operation,input?{[key]:value}:{})){
+            if(await submitExperienceAction(active,operation,parameters)){
               error.textContent=tr("Hub прие командата. Изчаква се актуално състояние.","Hub accepted the command. Waiting for fresh state.");
               await loadData();
             }

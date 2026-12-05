@@ -246,11 +246,11 @@ function showStevoraDeviceDialog(dialog,refresh){
 }
 
 function openStevoraDevice(options){
-  const {name,id,tr}=options, panel=stevoraCapabilityPanel(options);
+  const {name,id,tr}=options, panel=options.panel?options.panel():stevoraCapabilityPanel(options);
   const dialog=stevoraDeviceDialog(name,id.startsWith("climate.")?tr("Климатизация","Climate"):tr("Устройство","Device"),tr);
   dialog.append(panel.content);
   showStevoraDeviceDialog(dialog,()=>{
-    if(!options.entity()||!options.profile())dialog.close();else panel.refresh();
+    if(!(options.active?options.active():options.entity()&&options.profile()))dialog.close();else panel.refresh();
   });
 }
 

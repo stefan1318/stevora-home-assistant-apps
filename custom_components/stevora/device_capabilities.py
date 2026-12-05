@@ -89,6 +89,12 @@ def controls_for_domain(domain, state):
             controls.add("hvac_mode")
         if has(1) or (features is None and present("temperature")):
             controls.add("temperature")
+        if has(2):
+            controls.add("temperature_range")
+        if has(128):
+            controls.add("turn_off")
+        if has(256):
+            controls.add("turn_on")
         if has(8) and seq("fan_modes"):
             controls.add("fan_mode")
         if has(16) and seq("preset_modes"):
