@@ -17,7 +17,7 @@ from .native_profile import register as register_native_profile
 from .modules import panel_requested, home_hub_requested
 from .home_hub import HomeHub
 from .hub_api import register as register_hub_commands
-from .panel_registry import panel_for_user
+from .panel_registry import is_panel_account, panels_for_entry, unbound_panel_scope
 from .wall_panels import register as register_wall_panels
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ async def send_manifest(hass, connection, msg):
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return
     manifest = build_manifest(hass, entries[0])
-    panel = panel_for_user(hass, entries[0], connection.user)
+    panel = unbound_panel_scope() if is_panel_account(hass, entries[0], connection.user) else None
     scoped = project_manifest_for_user(manifest, connection.user, panel=panel)
     connection.send_result(msg["id"], localized_manifest(scoped, msg.get("language") or scoped.get("preferred_language", "en")))
 
@@ -55,13 +55,19 @@ async def websocket_people(hass, connection, msg):
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.helpers import entity_registry as er
 
-    if any(panel_for_user(hass, entry, connection.user) is not None
+    if any(is_panel_account(hass, entry, connection.user)
            for entry in hass.config_entries.async_entries(DOMAIN)):
         connection.send_result(msg["id"], [])
         return
     allowed = lambda entity_id: connection.user.permissions.check_entity(entity_id, POLICY_READ)
     registry = er.async_get(hass)
     registrations = {entry.entry_id: entry.data.get("user_id") for entry in hass.config_entries.async_entries("mobile_app")}
+    ste_entries = hass.config_entries.async_entries(DOMAIN)
+    panel_users = {panel["user_id"] for entry in ste_entries
+                   for panel in panels_for_entry(hass, entry).values()}
+    manager = hass.data.get(DOMAIN, {}).get("_admin_managers")
+    for entry in ste_entries:
+        panel_users.update(manager.data.get("panel_account_ids", {}).get(entry.entry_id, []) if manager else [])
     phones = []
     for tracker in hass.states.async_all("device_tracker"):
         entry = registry.async_get(tracker.entity_id)
@@ -71,10 +77,14 @@ async def websocket_people(hass, connection, msg):
                 or attrs.get("source_type") != "gps"
                 or not all(isinstance(attrs.get(key), (float, int)) for key in ("latitude", "longitude"))):
             continue
+        if registrations.get(entry.config_entry_id) in panel_users:
+            continue
         phones.append((registrations.get(entry.config_entry_id), tracker))
     people = []
     linked_users = set()
     for person in hass.states.async_all("person"):
+        if person.attributes.get("user_id") in panel_users:
+            continue
         linked_users.add(person.attributes.get("user_id"))
         if not allowed(person.entity_id):
             continue
@@ -92,7 +102,7 @@ async def websocket_people(hass, connection, msg):
     # Some installations have registered phones before creating person records.
     # Never reconstruct a hidden person's location through this fallback.
     for user in await hass.auth.async_get_users():
-        if (user.id in linked_users or not user.is_active or user.system_generated
+        if (user.id in panel_users or user.id in linked_users or not user.is_active or user.system_generated
                 or (not connection.user.is_admin and user.id != connection.user.id)):
             continue
         fixes = [t for owner, t in phones if owner == user.id]
@@ -113,7 +123,7 @@ async def websocket_panel_generate(hass, connection, msg):
     if not entries:
         connection.send_error(msg["id"], "not_configured", "STEVORA is not configured")
         return
-    panel = panel_for_user(hass, entries[0], connection.user)
+    panel = unbound_panel_scope() if is_panel_account(hass, entries[0], connection.user) else None
     manifest = project_manifest_for_user(build_manifest(hass, entries[0]), connection.user,
                                          panel=panel)
     connection.send_result(msg["id"], generate_panel(localized_manifest(manifest, msg.get("language") or manifest.get("preferred_language", "en"))))
