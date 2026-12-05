@@ -12,7 +12,7 @@
 
 ## Documentation / Wiki
 
-- [Wiki home](docs/wiki/Home.md) · [Architecture & contracts](docs/wiki/Architecture.md)
+- [Wiki home](docs/wiki/Home.md) · [Native Wiki publishing guide](docs/wiki/PUBLISHING.md) · [Architecture & contracts](docs/wiki/Architecture.md)
 - [Install, build & verify](docs/wiki/Install-and-Build.md) · [Release, privacy & troubleshooting](docs/wiki/Release-Security-Troubleshooting.md)
 - [Repository documentation](docs/) · [Agent development rules](AGENTS.md)
 - [GitHub Actions](https://github.com/stefan1318/stevora-home-assistant-apps/actions) · [Pull requests](https://github.com/stefan1318/stevora-home-assistant-apps/pulls) · [Repository files](.)

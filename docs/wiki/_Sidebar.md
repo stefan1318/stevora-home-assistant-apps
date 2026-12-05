@@ -3,3 +3,4 @@
 - [Installation & Build](Install-and-Build)
 - [Release, Security & Troubleshooting](Release-Security-Troubleshooting)
 - [Repository README](https://github.com/stefan1318/stevora-home-assistant-apps#readme)
+- [Native Wiki publishing](PUBLISHING)
