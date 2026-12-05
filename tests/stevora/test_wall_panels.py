@@ -90,7 +90,7 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
             for entity_id in ("light.living", "light.studio")
         }
         self.hass = types.SimpleNamespace(
-            bus=types.SimpleNamespace(async_listen=listen),
+            bus=types.SimpleNamespace(async_listen=listen, async_fire=lambda *_args: None),
             states=self.states,
             data={"stevora": {"_admin_managers": self.manager}},
             config_entries=types.SimpleNamespace(async_entries=lambda _: [self.entry]),
@@ -253,11 +253,51 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         await self.command(self.api.enroll, self.user, name="Panel")
         self.assertEqual(await self.command(self.api.session, self.other), ("error", "unauthorized"))
         self.assertEqual(await self.command(self.api.enroll, self.other, name="Other panel"),
-                         ("error", "enrollment_unavailable"))
-        self.assertEqual(await self.command(self.api.enroll, self.user, panel_id="2" * 32, name="New panel"),
-                         ("error", "account_assigned"))
+                         ("error", "unauthorized"))
+        status, second_panel = await self.command(self.api.enroll, self.user,
+                                                   panel_id="2" * 32, name="New panel")
+        self.assertEqual(status, "ok")
+        self.assertEqual(second_panel["status"], "pending")
+        self.assertNotEqual(second_panel["panel_id"], self.panel_id)
         self.assertEqual(await self.command(self.api.list_panels, self.other), ("error", "unauthorized"))
         status, result = await self.command(self.api.list_panels, self.admin)
         self.assertEqual(status, "ok")
         self.assertEqual(result["panels"][0]["account_name"], self.user.name)
         self.assertIsNotNone(result["panels"][0]["last_seen"])
+
+    async def test_shared_account_two_independent_physical_panels_and_role_gate(self):
+        first = "1" * 32
+        second = "2" * 32
+        # The account is assigned before any mobile_app registration.
+        status, normal = await self.command(self.api.identity, self.user)
+        self.assertEqual(status, "ok")
+        self.assertTrue(normal["mobile_app_registration_allowed"])
+        status, assigned = await self.command(self.api.assign_account, self.admin,
+                                              expected_revision=1, user_id=self.user.id, enabled=True)
+        self.assertEqual(status, "ok")
+        status, identity = await self.command(self.api.identity, self.user)
+        self.assertEqual(status, "ok")
+        self.assertEqual(identity["account_role"], "panels")
+        self.assertFalse(identity["mobile_app_registration_allowed"])
+        self.assertFalse(identity["presence_allowed"])
+        await self.command(self.api.enroll, self.user, panel_id=first, name="Living")
+        await self.command(self.api.enroll, self.user, panel_id=second, name="Studio")
+        self.assertEqual(len(self.api.panels_for_entry(self.hass, self.entry)), 2)
+        self.assertEqual(await self.command(self.api.session, self.other, panel_id=first), ("error", "unauthorized"))
+        await self.command(self.api.configure, self.admin, panel_id=first,
+                           expected_revision=1, status="approved", room_id="living")
+        await self.command(self.api.configure, self.admin, panel_id=second,
+                           expected_revision=1, status="approved", room_id="studio")
+        a = self.api.panel_for_user(self.hass, self.entry, self.user, first)
+        b = self.api.panel_for_user(self.hass, self.entry, self.user, second)
+        self.assertEqual(self.projection(self.manifest, self.user, panel=a)["rooms"], [{"id": "living"}])
+        self.assertEqual(self.projection(self.manifest, self.user, panel=b)["rooms"], [{"id": "studio"}])
+        self.assertEqual((await self.command(self.api.states, self.user, panel_id=first))[1][0]["entity_id"],
+                         "light.living")
+        self.assertEqual((await self.command(self.api.states, self.user, panel_id=second))[1][0]["entity_id"],
+                         "light.studio")
+        await self.command(self.api.configure, self.admin, panel_id=first,
+                           expected_revision=2, status="revoked")
+        self.assertEqual(await self.command(self.api.states, self.user, panel_id=first),
+                         ("error", "panel_session_required"))
+        self.assertEqual((await self.command(self.api.session, self.user, panel_id=second))[1]["status"], "approved")
