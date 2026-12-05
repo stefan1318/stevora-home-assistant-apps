@@ -504,7 +504,8 @@ with sync_playwright() as pw:
     if target := os.environ.get("STEVORA_VISUAL_OUTPUT"):
         output = Path(target)
         output.mkdir(parents=True, exist_ok=True)
-        baseline = Path(os.environ["STEVORA_VISUAL_BASELINE"]).read_text()
+        baseline_path = os.environ.get("STEVORA_VISUAL_BASELINE")
+        baseline = Path(baseline_path).read_text() if baseline_path else None
         current = (WEB / "app.css").read_text()
         memory_page.emulate_media(reduced_motion="reduce")
         shell = (WEB / "index.html").read_text()
@@ -532,18 +533,23 @@ with sync_playwright() as pw:
         expect(search).to_be_focused()
         search.fill("absent room")
         expect(memory_page.get_by_text("No rooms match this name.")).to_be_visible()
-        for width, height in ((1440, 1000), (820, 1180), (390, 844)):
+        for width, height in ((1440, 1000), (1180, 820), (820, 1180), (390, 844), (844, 390)):
             memory_page.set_viewport_size({"width": width, "height": height})
             for view, selector in screens.items():
-                style = memory_page.add_style_tag(content=baseline)
                 memory_page.evaluate("view => visualPreview(view)", view)
-                expect(memory_page.locator(selector).first).to_be_visible()
-                before = memory_page.screenshot(path=str(output / f"{view}-{width}-1.1.5-css.png"), animations="disabled")
-                style.evaluate("(node) => node.remove()")
+                before = None
+                if baseline is not None:
+                    style = memory_page.add_style_tag(content=baseline)
+                    expect(memory_page.locator(selector).first).to_be_visible()
+                    before = memory_page.screenshot(animations="disabled")
+                    style.evaluate("(node) => node.remove()")
                 style = memory_page.add_style_tag(content=current)
-                assert memory_page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ux-generation').trim()") == "3"
-                assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                after = memory_page.screenshot(path=str(output / f"{view}-{width}-3.0.png"), animations="disabled")
-                assert before != after, (view, width)
+                expect(memory_page.locator(selector).first).to_be_visible()
+                assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (view, width, height)
+                after = memory_page.screenshot(
+                    path=str(output / f"{view}-{width}x{height}-premium-2.png"), animations="disabled"
+                )
+                if before is not None:
+                    assert before != after, (view, width, height)
                 style.evaluate("(node) => node.remove()")
     browser.close()

@@ -115,13 +115,13 @@ dialog.physical-device-sheet{width:min(640px,calc(100vw - 28px))}
 /* UI/UX 3 — shell, surfaces and live controls */
 :root {
   --ux-generation: 3;
-  --canvas: #090b13;
+  --canvas: #0b101b;
   --surface: #121725;
   --panel: #151c2d;
-  --border: #303b54;
+  --border: #434f6c;
   --muted: #a7b3cd;
-  --accent: #9af4de;
-  --accent-strong: #65e9c5;
+  --accent: #9cb9ff;
+  --accent-strong: #7499ff;
   --violet: #c1b6ff;
   --ink: #f3f5ff;
   --radius-card: 20px;
@@ -134,8 +134,8 @@ dialog.physical-device-sheet{width:min(640px,calc(100vw - 28px))}
 }
 body { background: var(--canvas); }
 .app-shell {
-  background: radial-gradient(ellipse at 86% 0%, #272044 0%, transparent 42%),
-    radial-gradient(ellipse at 25% 44%, #112936 0%, transparent 48%), var(--canvas);
+  background: radial-gradient(ellipse at 86% 0%, #25203f 0%, transparent 42%),
+    radial-gradient(ellipse at 25% 44%, #172741 0%, transparent 48%), var(--canvas);
 }
 .sidebar {
   height: 100dvh;
@@ -143,14 +143,14 @@ body { background: var(--canvas); }
   border-color: var(--border);
   gap: var(--space);
 }
-.brand img { box-shadow: 0 0 20px #65e9c538; }
+.brand img { box-shadow: 0 0 20px #7499ff38; }
 .brand em { color: var(--accent); }
 .sidebar nav button { color: var(--muted); min-height: 42px; }
 .sidebar nav button span { font-size: .82rem; }
 .sidebar nav button.selected {
   color: var(--accent);
-  background: linear-gradient(90deg, #274a48, #1a283a);
-  border-color: #527d76;
+  background: linear-gradient(90deg, #28294b, #192541);
+  border-color: #515d91;
   box-shadow: inset 3px 0 var(--accent-strong);
 }
 .sidebar nav button:hover { background-color: #253047; }
@@ -165,7 +165,7 @@ body { background: var(--canvas); }
 @supports (backdrop-filter: blur(1px)) {
   @media (min-width: 900px) { .topbar { background: #111522de; backdrop-filter: blur(10px); } }
 }
-.status.online { color: var(--accent); border-color: #527d76; background: #1d3938; }
+.status.online { color: var(--accent); border-color: #515d91; background: #1d3938; }
 main { max-width: 1520px; padding: var(--space); }
 .section-head h1 { font-size: clamp(1.75rem, 3.5vw, 2.8rem); letter-spacing: -.05em; }
 .section-head small, .metric small, .room-tile small, .adaptive-device small,
@@ -173,7 +173,7 @@ main { max-width: 1520px; padding: var(--space); }
 .section-head small, .metric small, .room-tile small, .system-card dt,
 .system-card dd, .adaptive-device small { font-size: .82rem; }
 .metric, .panel, .device-card, .system-card, .room-tile, .login-card {
-  background: linear-gradient(145deg, #1b2234, #111625);
+  background: linear-gradient(145deg, #212c40, #151d2c);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
@@ -183,7 +183,7 @@ main { max-width: 1520px; padding: var(--space); }
   border: 1px solid #53617b;
   border-radius: var(--radius-card);
   background: radial-gradient(ellipse at top right, #554279, transparent 70%),
-    linear-gradient(120deg, #17343c, #1b2342);
+    linear-gradient(120deg, #172741, #1b2342);
   box-shadow: var(--shadow-card);
 }
 .dashboard-overview .metrics { margin: 0; }
@@ -202,8 +202,8 @@ main { max-width: 1520px; padding: var(--space); }
 .adaptive-device[data-live-state="active"] { border-inline-start-color: var(--accent-strong); }
 .adaptive-device[data-live-state="active"] .tile-icon {
   color: var(--accent);
-  background: #244744;
-  box-shadow: 0 0 16px #65e9c532;
+  background: #253659;
+  box-shadow: 0 0 16px #7499ff32;
 }
 .adaptive-device[data-live-state="unavailable"] .tile-icon { color: #ffd2a3; background: #483427; }
 .tile-icon { border-radius: 14px; background: #2b3050; border-color: #555d82; color: var(--violet); }
@@ -239,7 +239,7 @@ main { max-width: 1520px; padding: var(--space); }
   border-radius: var(--radius-control);
 }
 .primary, .panel .section-head button {
-  color: #091c19;
+  color: #0b101b;
   background: var(--accent);
   border-color: var(--accent-strong);
 }
@@ -288,3 +288,22 @@ main { max-width: 1520px; padding: var(--space); }
 .home-location-tiles button:is(:focus-visible,[aria-pressed="true"]) { outline: 3px solid #087cbd; outline-offset: -3px; z-index: 1; }
 .home-location-coordinates summary { cursor: pointer; }
 .home-location-coordinates label { margin-block-start: .5rem; }
+
+/* STEVORA Premium UI 2.0 · contracts/premium-ui/v2/tokens.json */
+.dashboard-body .cards, .device-room .cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(286px, 100%), 1fr));
+  gap: 12px;
+}
+.details-dialog, dialog.device-sheet {
+  background: linear-gradient(145deg, #212c40, #151d2c);
+  border-radius: var(--radius-card);
+}
+.details-dialog :is(input, select, button), .device-sheet :is(button, summary),
+.actions button, .sidebar nav button {
+  min-height: 44px;
+}
+.status.online {
+  color: #65e9c5;
+  background: #193132;
+  border-color: #3c6567;
+}
