@@ -52,9 +52,19 @@ def controls_for_domain(domain, state):
     present = lambda name: attrs.get(name) is not None
     controls = set()
 
-    if domain in ("light", "switch"):
+    if domain in {"light", "switch", "remote", "input_boolean", "humidifier"}:
         controls.add("toggle")
-    if domain == "light":
+    if domain in {"button", "input_button"}:
+        controls.add("press")
+    elif domain in {"scene", "script"}:
+        controls.add("activate")
+        if domain == "script":
+            controls.add("cancel")
+    elif domain == "timer":
+        controls.update(("start", "pause", "cancel", "finish"))
+    elif domain == "counter":
+        controls.update(("increment", "decrement", "reset"))
+    elif domain == "light":
         modes = set(attrs.get("supported_color_modes") or [])
         if modes & BRIGHT_MODES or (not modes and present("brightness")):
             controls.add("brightness")
@@ -92,7 +102,7 @@ def controls_for_domain(domain, state):
                 controls.add(key)
     elif domain == "media_player":
         # Home Assistant MediaPlayerEntityFeature and VacuumEntityFeature.
-        for key, flag in (("turn_on", 128), ("turn_off", 256), ("volume", 4),
+        for key, flag in (("turn_on", 128), ("turn_off", 256), ("volume", 4), ("volume_mute", 8),
                           ("volume_up", 1024), ("volume_down", 1024),
                           ("previous_track", 16), ("next_track", 32), ("media_stop", 4096)):
             if has(flag):
@@ -110,14 +120,50 @@ def controls_for_domain(domain, state):
                 controls.add(key)
         if has(32) and seq("fan_speed_list"):
             controls.add("fan_speed")
-    elif domain == "number" and all(present(key) for key in ("min", "max", "step")):
+    elif domain == "valve":
+        for key, flag in (("open", 1), ("close", 2), ("position", 4), ("stop", 8)):
+            if has(flag):
+                controls.add(key)
+    elif domain == "water_heater":
+        if has(1):
+            controls.add("temperature")
+        if has(2) and seq("operation_list"):
+            controls.add("operation_mode")
+        if has(4):
+            controls.add("away_mode")
+        if has(8):
+            controls.add("toggle")
+    elif domain == "humidifier":
+        if present("min_humidity") and present("max_humidity"):
+            controls.add("humidity")
+        if has(1) and seq("available_modes"):
+            controls.add("mode")
+    elif domain == "lawn_mower":
+        for key, flag in (("start_mowing", 1), ("pause", 2), ("dock", 4), ("stop", 8)):
+            if has(flag):
+                controls.add(key)
+    elif domain == "siren":
+        if has(1):
+            controls.add("turn_on")
+        if has(2):
+            controls.add("turn_off")
+    elif domain in {"number", "input_number"} and all(present(key) for key in ("min", "max", "step")):
         controls.add("set_value")
-    elif domain == "select" and seq("options"):
+    elif domain in {"select", "input_select"} and seq("options"):
         controls.add("select_option")
     elif domain == "automation":
         controls.update(("enable", "disable", "trigger"))
-    elif domain == "lock":
-        # Lock/unlock are restricted to the native HA more-info dialog.
-        controls = set()
+    elif domain == "alarm_control_panel" and state is not None and not attrs.get("code_format"):
+        controls.add("alarm_disarm")
+        if not attrs.get("code_arm_required"):
+            for key, flag in (("alarm_arm_home", 1), ("alarm_arm_away", 2),
+                              ("alarm_arm_night", 4), ("alarm_arm_custom_bypass", 16),
+                              ("alarm_arm_vacation", 32)):
+                if has(flag):
+                    controls.add(key)
+    elif domain == "lock" and state is not None and not attrs.get("code_format"):
+        controls.update(("lock", "unlock"))
+        if has(1):
+            controls.add("open")
 
     return sorted(controls & ALLOWED_CONTROLS[domain])

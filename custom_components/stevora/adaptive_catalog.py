@@ -22,6 +22,34 @@ LABELS = {
     "binary_sensors": ("Binary sensors", "Двоични сензори"), "locks": ("Locks", "Ключалки"),
 }
 ACTION_LABELS = {
+    "alarm_disarm": ("Disarm", "Дезактивирай алармата"),
+    "alarm_arm_home": ("Arm home", "Активирай режим У дома"),
+    "alarm_arm_away": ("Arm away", "Активирай режим Отсъствие"),
+    "alarm_arm_night": ("Arm night", "Активирай нощен режим"),
+    "alarm_arm_vacation": ("Arm vacation", "Активирай режим Ваканция"),
+    "alarm_arm_custom_bypass": ("Arm custom bypass", "Активирай персонален режим"),
+    "start_timer": ("Start timer", "Стартирай таймера"),
+    "pause_timer": ("Pause timer", "Паузирай таймера"),
+    "cancel": ("Cancel timer", "Отмени таймера"),
+    "finish": ("Finish timer", "Завърши таймера"),
+    "increment": ("Increment", "Увеличи"), "decrement": ("Decrement", "Намали"),
+    "reset": ("Reset counter", "Нулирай брояча"),
+    "volume_mute": ("Mute audio", "Заглушаване"),
+    "open_valve": ("Open valve", "Отвори клапана"),
+    "close_valve": ("Close valve", "Затвори клапана"),
+    "stop_valve": ("Stop valve", "Спри клапана"),
+    "operation_mode": ("Operation mode", "Режим на работа"),
+    "away_mode": ("Away mode", "Режим отсъствие"),
+    "humidity": ("Humidity setpoint", "Зададена влажност"),
+    "mode": ("Mode", "Режим"),
+    "start_mowing": ("Start mowing", "Стартирай косене"),
+    "dock": ("Dock", "Върни в станцията"),
+    "pause_mowing": ("Pause mowing", "Паузирай косенето"),
+    "stop_mowing": ("Stop mowing", "Спри косенето"),
+    "lock": ("Lock", "Заключи"), "unlock": ("Unlock", "Отключи"), "open": ("Open latch", "Отвори резето"),
+    "press": ("Press", "Натисни"),
+    "tilt": ("Tilt position", "Позиция на наклона"),
+    "oscillate": ("Oscillation", "Осцилация"), "direction": ("Direction", "Посока"),
     "volume_up": ("Volume up", "Увеличи звука"), "volume_down": ("Volume down", "Намали звука"),
     "media_previous_track": ("Previous track", "Предишна песен"),
     "media_next_track": ("Next track", "Следваща песен"),
@@ -72,6 +100,21 @@ NO_PARAMETER = {
         "previous_track": ("media_previous_track",), "next_track": ("media_next_track",),
         "media_stop": ("media_stop",),
     },
+    "valve": {"open": ("open_valve",), "close": ("close_valve",), "stop": ("stop_valve",)},
+    "lawn_mower": {"start_mowing": ("start_mowing",), "dock": ("dock",)},
+    "siren": {"turn_on": ("turn_on",), "turn_off": ("turn_off",)},
+    "alarm_control_panel": {action: (action,) for action in (
+        "alarm_disarm", "alarm_arm_home", "alarm_arm_away", "alarm_arm_night",
+        "alarm_arm_vacation", "alarm_arm_custom_bypass",
+    )},
+    "lock": {"lock": ("lock",), "unlock": ("unlock",), "open": ("open",)},
+    **{domain: {"toggle": ("turn_on", "turn_off")}
+       for domain in ("remote", "input_boolean", "humidifier", "water_heater")},
+    **{domain: {"press": ("press",)} for domain in ("button", "input_button")},
+    "timer": {action: (action,) for action in ("cancel", "finish")},
+    "counter": {action: (action,) for action in ("increment", "decrement", "reset")},
+    "scene": {"activate": ("turn_on",)},
+    "script": {"activate": ("turn_on",), "cancel": ("turn_off",)},
     "vacuum": {action: (action,) for action in ("start", "pause", "stop", "return_to_base", "locate", "clean_spot")},
     "cover": {"open": ("open_cover",), "close": ("close_cover",), "stop": ("stop_cover",)},
 }
@@ -85,26 +128,40 @@ OPTIONS = {
     "media_player": {"source": ("select_source", "source_list"),
                      "sound_mode": ("select_sound_mode", "sound_mode_list")},
     "vacuum": {"fan_speed": ("set_fan_speed", "fan_speed_list")},
+    "water_heater": {"operation_mode": ("set_operation_mode", "operation_list")},
+    "humidifier": {"mode": ("set_mode", "available_modes")},
 }
 NUMERIC = {
     "light": {"brightness": ("turn_on", "brightness_pct", 100)},
     "fan": {"percentage": ("set_percentage", "percentage", 100)},
-    "cover": {"position": ("set_cover_position", "position", 100)},
+    "cover": {"position": ("set_cover_position", "position", 100),
+              "tilt": ("set_cover_tilt_position", "tilt_position", 100)},
+    "valve": {"position": ("set_valve_position", "position", 100)},
     "media_player": {"volume": ("volume_set", "volume_level", 1)},
 }
 MEASUREMENTS = {
     "climate": ("current_temperature", "current_humidity", "temperature",
                 "target_temp_high", "target_temp_low", "hvac_action"),
-    "water_heater": ("current_temperature", "temperature"),
+    "water_heater": ("current_temperature", "temperature", "operation_mode", "away_mode"),
+    "update": ("installed_version", "latest_version", "in_progress"),
+    "calendar": ("message", "start_time", "end_time"),
+    "person": ("source",),
     "cover": ("current_position", "current_tilt_position"),
     "fan": ("percentage",), "light": ("brightness", "color_temp_kelvin"),
     "media_player": ("volume_level",),
     "vacuum": ("fan_speed", "battery_level"),
+    "valve": ("current_position",),
+    "humidifier": ("current_humidity", "humidity", "mode"),
+    "lawn_mower": ("battery_level",),
+    "weather": ("temperature", "humidity", "pressure", "wind_speed", "visibility"),
+    "air_quality": ("particulate_matter_2_5", "particulate_matter_10", "air_quality_index"),
+    "timer": ("duration", "finishes_at", "remaining"),
+    "sun": ("next_rising", "next_setting", "elevation", "azimuth"),
 }
 METADATA_ATTRIBUTES = frozenset({
     "device_class", "state_class", "unit_of_measurement", "supported_features",
     "supported_color_modes", "min_temp", "max_temp", "target_temp_step",
-    "min_color_temp_kelvin", "max_color_temp_kelvin", "min", "max", "step", "options",
+    "min_color_temp_kelvin", "max_color_temp_kelvin", "min", "max", "step", "options", "min_humidity", "max_humidity", "code_format", "code_arm_required",
     *(attribute for controls in OPTIONS.values() for _, attribute in controls.values()),
 })
 
@@ -137,7 +194,11 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
                 "id": action_id, "service": f"{domain}.{service}",
                 "parameters": parameters or {},
                 "labels": dict(zip(("en", "bg"), ACTION_LABELS[action_id])),
-                "confirmation_required": domain in {"switch", "cover", "climate", "automation", "vacuum"},
+                "confirmation_required": domain in {
+                    "switch", "cover", "climate", "automation", "vacuum", "valve",
+                    "water_heater", "lawn_mower", "siren", "lock", "alarm_control_panel", "button",
+                    "input_button", "scene", "script", "number", "select",
+                },
             })
 
     if domain == "automation":
@@ -158,6 +219,27 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
         if control in controls:
             add(control, service, {field: {"type": "number" if upper == 1 else "integer",
                                            "min": 0, "max": upper}})
+    for control, service, parameter in {
+        "media_player": (("volume_mute", "volume_mute", "is_volume_muted"),),
+        "water_heater": (("away_mode", "set_away_mode", "away_mode"),),
+        "fan": (("oscillate", "oscillate", "oscillating"),),
+    }.get(domain, ()):
+        if control in controls:
+            add(control, service, {parameter: {"type": "boolean"}})
+    if domain == "fan" and "direction" in controls:
+        add("direction", "set_direction", {"direction": {"type": "enum", "options": ["forward", "reverse"]}})
+    if domain == "timer":
+        for control in ("start", "pause"):
+            if control in controls:
+                add(f"{control}_timer", control)
+    if domain == "lawn_mower":
+        for control in ("pause", "stop"):
+            if control in controls:
+                add(f"{control}_mowing", control)
+    if domain == "humidifier" and "humidity" in controls:
+        lower, upper = attrs.get("min_humidity"), attrs.get("max_humidity")
+        if type(lower) is int and type(upper) is int and 0 <= lower <= upper <= 100:
+            add("humidity", "set_humidity", {"humidity": {"type": "integer", "min": lower, "max": upper}})
     if domain == "light" and advanced:
         if "color" in controls:
             add("color", "turn_on", {"rgb_color": {"type": "rgb"}})
@@ -165,19 +247,19 @@ def action_specs(domain, controls, attrs, has_service, *, advanced=False):
             low, high = (attrs.get(key) for key in ("min_color_temp_kelvin", "max_color_temp_kelvin"))
             if type(low) is int and type(high) is int and 0 < low <= high:
                 add("color_temp", "turn_on", {"color_temp_kelvin": {"type": "integer", "min": low, "max": high}})
-    if domain == "number" and "set_value" in controls:
+    if domain in {"number", "input_number"} and "set_value" in controls:
         lower, upper, step = (attrs.get(key) for key in ("min", "max", "step"))
         if all(number(value) for value in (lower, upper, step)) and lower < upper and step > 0:
             add("set_value", "set_value", {"value": {
                 "type": "number", "min": lower, "max": upper, "step": step, "enforce_step": True,
             }})
-    if domain == "select" and "select_option" in controls:
+    if domain in {"select", "input_select"} and "select_option" in controls:
         values = attrs.get("options")
         if isinstance(values, (tuple, list)):
             options = list(dict.fromkeys(value for value in values if isinstance(value, str) and value))
             if options:
                 add("select_option", "select_option", {"option": {"type": "enum", "options": options}})
-    if domain == "climate" and "temperature" in controls:
+    if domain in {"climate", "water_heater"} and "temperature" in controls:
         lower, upper = attrs.get("min_temp"), attrs.get("max_temp")
         if number(lower) and number(upper) and lower <= upper:
             parameter = {"type": "number", "min": lower, "max": upper}
@@ -195,6 +277,9 @@ def valid_parameters(parameters, schema):
         value = parameters[key]
         if field["type"] == "enum":
             if not isinstance(value, str) or value not in field["options"]:
+                return False
+        elif field["type"] == "boolean":
+            if type(value) is not bool:
                 return False
         elif field["type"] == "rgb":
             if not isinstance(value, list) or len(value) != 3 or any(
@@ -254,8 +339,6 @@ def build_catalog(scoped, states, has_service, overrides, language, *, configura
         actions = []
         energy = category == "energy"
         explicit_energy = energy and source == "admin" and item["controls"] is not None
-        if domain in {"number", "select"} and not explicit_energy:
-            controls = []
         if energy and not explicit_energy:
             controls = []
         if (entity_id in controllable and availability(state) == "available"

@@ -204,7 +204,7 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
     readings.replaceChildren();
     for(const key of observations || ["current_temperature"]){
       const value=next.attributes?.[key];
-      if(key==="state" || key==="temperature" && climate || !["number","string"].includes(typeof value))continue;
+      if(key==="state" || key==="temperature" && climate || !["number","string","boolean"].includes(typeof value))continue;
       const row=document.createElement("div"), label=document.createElement("dt"), result=document.createElement("dd");
       label.textContent=typeof StevoraAdaptive!=="undefined" ? StevoraAdaptive.label(key,tr("bg","en")) :
         tr("Текуща температура","Current temperature");

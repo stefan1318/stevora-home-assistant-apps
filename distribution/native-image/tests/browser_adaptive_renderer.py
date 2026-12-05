@@ -108,6 +108,7 @@ with sync_playwright() as pw:
             ["media_player.tv","TV","media_player.tv","media",[
               {id:"turn_on",labels:{en:"Turn on"},parameters:{}},
               {id:"volume",labels:{en:"Volume"},parameters:{volume_level:{type:"number",min:0,max:1}}},
+              {id:"volume_mute",labels:{en:"Mute audio"},parameters:{is_volume_muted:{type:"boolean"}}},
             ]],
             ["vacuum.robot","Vacuum","device:robot","general",[
               {id:"start",labels:{en:"Start cleaning"},parameters:{},confirmation_required:true},
@@ -252,11 +253,14 @@ with sync_playwright() as pw:
     volume.fill("41")
     appliance.get_by_role("button",name="Volume",exact=True).click()
     assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"volume_level":0.41}
+    appliance.get_by_label("Mute audio", exact=True).check()
+    appliance.get_by_role("button",name="Mute audio",exact=True).click()
+    assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"is_volume_muted":True}
     appliance.get_by_role("button",name="Close",exact=True).click()
     memory_page.locator('[data-physical-device="device:robot"]').click()
     start=appliance.get_by_role("button",name="Start cleaning",exact=True)
     start.click()
-    assert memory_page.evaluate("deviceCalls.length") == 1
+    assert memory_page.evaluate("deviceCalls.length") == 2
     memory_page.once("dialog", lambda dialog: dialog.accept())
     start.click()
     assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "start"
@@ -353,10 +357,16 @@ with sync_playwright() as pw:
         "history": [{"release": "stevora-os-lab-v1.1.1", "result": "booted", "at": "2026-11-28T12:00:00Z"}],
     }
     downloading = dict(fixture, phase="downloading", downloaded_bytes=45, total_bytes=100, candidate="stevora-os-lab-v1.1.2")
+    update_requested = False
+    def update_route(route):
+        global update_requested
+        if route.request.method == "POST":
+            update_requested = True
+            return route.fulfill(status=202)
+        return route.fulfill(status=200, json=downloading if update_requested else fixture)
+
+    memory_page.route("**/stevora-update*", update_route)
     with memory_page.expect_request(lambda req: req.url.endswith("?action=check") and req.method == "POST"):
-        memory_page.route("**/stevora-update*", lambda route: route.fulfill(
-            status=202 if route.request.method == "POST" else 200,
-            json=None if route.request.method == "POST" else downloading))
         memory_page.evaluate("info => updateTest.open(info)", fixture)
         expect(memory_page.get_by_text("Installed version", exact=True)).to_be_visible()
         expect(memory_page.get_by_text("LAB", exact=True)).to_be_visible()
