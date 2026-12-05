@@ -8,14 +8,14 @@
 
 - **`main`** contains the Home Assistant Apps repository metadata (`repository.yaml`), `stevora_memory_mcp/`, `stevora_memory_bridge/`, `sync_bridge/` and existing documentation. The MCP app provides **read-only, unauthenticated local project-memory access**; do not expose its port publicly.
 - **Development branches / open PRs** contain work on native OS images, the Universal Integration, Adaptive Capability UI, admin tools, home discovery and Premium UI. These changes are **not automatically present on `main`**, production-approved or released.
-- Representative ongoing work: [Adaptive Phase 1 PR #35](../../pull/35), [ARM64 UTM Phase 1+2 PR #37](../../pull/37), and [Premium UI 2.0 PR #67](../../pull/67). Many later PRs are stacked on unmerged branches; review their **base branch** before testing.
+- Representative ongoing work: [Adaptive Phase 1 PR #35](https://github.com/stefan1318/stevora-home-assistant-apps/pull/35), [ARM64 UTM Phase 1+2 PR #37](https://github.com/stefan1318/stevora-home-assistant-apps/pull/37), and [Premium UI 2.0 PR #67](https://github.com/stefan1318/stevora-home-assistant-apps/pull/67). Many later PRs are stacked on unmerged branches; review their **base branch** before testing.
 
 ## Documentation / Wiki
 
 - [Wiki home](docs/wiki/Home.md) · [Architecture & contracts](docs/wiki/Architecture.md)
 - [Install, build & verify](docs/wiki/Install-and-Build.md) · [Release, privacy & troubleshooting](docs/wiki/Release-Security-Troubleshooting.md)
 - [Repository documentation](docs/) · [Agent development rules](AGENTS.md)
-- [GitHub Actions](actions) · [Pull requests](pulls) · [Repository files](.)
+- [GitHub Actions](https://github.com/stefan1318/stevora-home-assistant-apps/actions) · [Pull requests](https://github.com/stefan1318/stevora-home-assistant-apps/pulls) · [Repository files](.)
 
 The Markdown pages under `docs/wiki/` are **versioned wiki-ready source pages**. GitHub's separate native Wiki repository is not modified by these files.
 
@@ -29,7 +29,7 @@ The Markdown pages under `docs/wiki/` are **versioned wiki-ready source pages**.
 
 - No hardcoded homes, server addresses, secrets, entities or customer devices; dynamic discovery and per-home/per-user isolation.
 - BG/EN localization, permission-scoped actions, accurate availability and preserved manual mappings.
-- **Backlights (policy updated 2026-12-03/04):** where verified by the HA device/registry link or explicit admin association, a backlight is an additional capability under its physical parent device, **not an independent dashboard tile**. Uncertain associations stay in diagnostics for manual review. Older blanket prohibitions in historical documents are superseded by the newer [OS policy in active development](../../blob/codex/unified-premium-ui-2/STEVORA_ECOSYSTEM_POLICY.md).
+- **Backlights (policy updated 2026-12-03/04):** where verified by the HA device/registry link or explicit admin association, a backlight is an additional capability under its physical parent device, **not an independent dashboard tile**. Uncertain associations stay in diagnostics for manual review. Older blanket prohibitions in historical documents are superseded by the newer [OS policy in active development](https://github.com/stefan1318/stevora-home-assistant-apps/blob/codex/unified-premium-ui-2/STEVORA_ECOSYSTEM_POLICY.md).
 - Signed updates, A/B rollback, one-time onboarding and native mobile contract parity are **release requirements**, not proof of completed/field-tested features.
 
 ## Related repositories
