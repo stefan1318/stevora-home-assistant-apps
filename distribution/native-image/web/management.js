@@ -216,12 +216,26 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
     const s=await call({type:"stevora/os/v2/panel/list",...request});
     const states={pending:l("Чака одобрение","Awaiting approval"),approved:l("Одобрен","Approved"),revoked:l("Достъпът е отнет","Revoked")};
     const title=l("Стенни панели","Wall Panel Manager");
-    if(!s.panels.length){
-      showResult(title,l("Няма заявки за стенни панели.","No wall panel enrollment requests."));
-      return;
-    }
-    const choices=s.panels.map(panel=>[panel.panel_id,[panel.name,panel.account_name,states[panel.status]].filter(Boolean).join(" · ")]);
-    editor(title,[pick("panel",l("Панел","Panel"),choices,choices[0][0])],({panel})=>{
+    const accountOption="__panel_accounts__";
+    const choices=[[accountOption,l("Управление на Panels акаунти","Manage Panels accounts")],
+      ...s.panels.map(panel=>[panel.panel_id,[panel.name,panel.account_name,states[panel.status]].filter(Boolean).join(" · ")])];
+    editor(title,[pick("panel",l("Панел или акаунт","Panel or account"),choices,choices[0][0])],({panel})=>{
+      if(panel===accountOption){
+        const users=(s.accounts||[]).filter(user=>user.active);
+        if(!users.length)throw Error(l("Няма активни неадминистративни акаунти.","No active non-admin accounts."));
+        editor(l("Общ акаунт за панелите","Shared Panels account"),[
+          pick("user_id",l("Home Assistant акаунт","Home Assistant account"),
+            users.map(user=>[user.id,user.name+((s.panel_account_ids||[]).includes(user.id)?" · Panels":"")]),users[0].id),
+          pick("mode",l("Роля","Role"),
+            [["panels",l("Panels — без Mobile App / Presence","Panels — no Mobile App / Presence")],
+             ["user",l("Обикновен потребител","Regular user")]],"panels")
+        ],async v=>{
+          await call({type:"stevora/os/v2/panel/accounts/assign",...request,
+            expected_revision:s.config_revision,user_id:v.user_id,enabled:v.mode==="panels"});
+          await refresh();
+        });
+        return;
+      }
       const selected=s.panels.find(item=>item.panel_id===panel);
       if(!selected)return;
       const rooms=entries(s.rooms);

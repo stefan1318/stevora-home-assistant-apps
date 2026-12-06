@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import re
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
@@ -14,7 +15,7 @@ from .discovery import build_manifest
 from .home_hub import DEFAULT_DOMAINS, HUB_VERSION
 from .modules import describe_modules
 from .permissions import project_manifest_for_user
-from .panel_registry import panel_for_user
+from .panel_registry import is_panel_account, panel_for_user, unbound_panel_scope
 
 
 def _resolve(hass, connection, msg):
@@ -31,8 +32,10 @@ def _resolve(hass, connection, msg):
     return entry, hub
 
 
-def _visible(hass, entry, user):
-    panel = panel_for_user(hass, entry, user)
+def _visible(hass, entry, user, panel_id=None):
+    panel = panel_for_user(hass, entry, user, panel_id) if panel_id else None
+    if is_panel_account(hass, entry, user) and panel is None:
+        panel = unbound_panel_scope()
     manifest = project_manifest_for_user(build_manifest(hass, entry), user,
                                          panel=panel)
     return manifest, {entity["entity_id"] for entity in manifest["entities"]}
@@ -111,6 +114,7 @@ async def hub_events(hass, connection, msg):
         vol.Required("seq"): vol.All(int, vol.Range(min=0)),
     },
     vol.Optional("limit", default=40): vol.All(int, vol.Range(min=1, max=100)),
+    vol.Optional("panel_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
 })
 @websocket_api.async_response
 async def recover_hub_events(hass, connection, msg):
@@ -120,11 +124,11 @@ async def recover_hub_events(hass, connection, msg):
     if entry.entry_id != msg["installation_id"]:
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
-    _, ids = _visible(hass, entry, connection.user)
+    _, ids = _visible(hass, entry, connection.user, msg.get("panel_id"))
     user = connection.user
     controlled = sorted(entity_id for entity_id in ids
                         if user.is_admin or user.permissions.check_entity(entity_id, POLICY_CONTROL))
-    scope = sha256(json.dumps([entry.entry_id, user.id, user.is_admin, sorted(ids), controlled])
+    scope = sha256(json.dumps([entry.entry_id, user.id, user.is_admin, msg.get("panel_id"), sorted(ids), controlled])
                    .encode()).hexdigest()
     cursor = msg.get("cursor")
     page = hub.recover_events(ids, scope, cursor, msg["limit"])
@@ -142,8 +146,7 @@ async def hub_scenes(hass, connection, msg):
     if hub is None:
         return
     user = connection.user
-    panel = panel_for_user(hass, entry, user)
-    if panel is not None:
+    if is_panel_account(hass, entry, user):
         connection.send_result(msg["id"], {
             "installation_id": entry.entry_id, "items": [], "execution": "experience",
         })
