@@ -17,7 +17,7 @@ from .discovery import build_manifest
 from .experience import BOOTSTRAP_COMMAND, SCHEMA_VERSION, accepts_schema, build_experience, build_manifest_v2
 from .localization import localized_manifest
 from .permissions import project_manifest_for_user
-from .panel_registry import panel_for_user
+from .panel_registry import is_panel_account, panel_for_user, unbound_panel_scope
 
 _LOGGER = logging.getLogger(__name__)
 API = "stevora/os/v1/capabilities"
@@ -38,8 +38,10 @@ def _prepare(hass, connection, msg, version=VERSION):
     return entries[0]
 
 
-def _catalog(hass, entry, user, language=None, *, experience=False):
-    panel = panel_for_user(hass, entry, user)
+def _catalog(hass, entry, user, language=None, *, experience=False, panel_id=None):
+    panel = panel_for_user(hass, entry, user, panel_id) if panel_id is not None else None
+    if is_panel_account(hass, entry, user) and panel is None:
+        panel = unbound_panel_scope()
     scoped = project_manifest_for_user(
         build_manifest(hass, entry, adaptive=True, advanced_children=experience), user,
         panel=panel,
@@ -70,6 +72,7 @@ def snapshot(hass, connection, msg):
     vol.Optional("supported_schema_versions"): vol.All([vol.All(int, vol.Range(min=1))], vol.Length(min=1, max=8)),
     vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
     vol.Optional("language"): vol.In(("bg", "en")),
+    vol.Optional("panel_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
 })
 @callback
 def experience_snapshot(hass, connection, msg):
@@ -79,7 +82,8 @@ def experience_snapshot(hass, connection, msg):
     if msg.get("installation_id", entry.entry_id) != entry.entry_id:
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
-    catalog = _catalog(hass, entry, connection.user, msg.get("language"), experience=True)
+    catalog = _catalog(hass, entry, connection.user, msg.get("language"),
+                       experience=True, panel_id=msg.get("panel_id"))
     connection.send_result(msg["id"], build_experience(catalog))
 
 
@@ -101,6 +105,7 @@ def subscribe(hass, connection, msg):
     vol.Required("supported_schema_versions"): vol.All([vol.All(int, vol.Range(min=1))], vol.Length(min=1, max=8)),
     vol.Optional("installation_id"): vol.All(str, vol.Length(min=1, max=128)),
     vol.Optional("language"): vol.In(("bg", "en")),
+    vol.Optional("panel_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
 })
 @callback
 def experience_manifest(hass, connection, msg):
@@ -111,11 +116,15 @@ def experience_manifest(hass, connection, msg):
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
     user = connection.user
-    panel = panel_for_user(hass, entry, user)
+    panel = panel_for_user(hass, entry, user, msg.get("panel_id")) if msg.get("panel_id") else None
+    panels_role = is_panel_account(hass, entry, user)
+    if panels_role and panel is None:
+        panel = unbound_panel_scope()
     projection = project_manifest_for_user(build_manifest(hass, entry), user, panel=panel)
     language = msg.get("language") or projection["preferred_language"]
-    catalog = _catalog(hass, entry, user, language, experience=True)
-    role = "panels" if panel is not None else "admin" if user.is_admin else "user"
+    catalog = _catalog(hass, entry, user, language, experience=True,
+                       panel_id=msg.get("panel_id"))
+    role = "panels" if panels_role else "admin" if user.is_admin else "user"
     manifest = build_manifest_v2(localized_manifest(projection, language), catalog, role)
     connection.send_result(msg["id"], manifest)
 
@@ -199,7 +208,7 @@ async def execute(hass, connection, msg):
     entry = _prepare(hass, connection, msg)
     if entry is None:
         return
-    if panel_for_user(hass, entry, connection.user) is not None:
+    if is_panel_account(hass, entry, connection.user):
         connection.send_error(msg["id"], "panel_session_required", "Panels require an approved v2 session")
         return
     await _execute(hass, connection, msg, entry)
@@ -224,15 +233,18 @@ async def experience_execute(hass, connection, msg):
     if msg["installation_id"] != entry.entry_id:
         connection.send_error(msg["id"], "installation_mismatch", "The installation has changed")
         return
-    panel = panel_for_user(hass, entry, connection.user)
-    if panel is not None and (panel["status"] != "approved" or panel["panel_id"] != msg.get("panel_id")):
-        connection.send_error(msg["id"], "panel_session_required", "An approved panel session is required")
-        return
+    if is_panel_account(hass, entry, connection.user):
+        panel = panel_for_user(hass, entry, connection.user, msg.get("panel_id"))
+        if panel is None or panel["status"] != "approved":
+            connection.send_error(msg["id"], "panel_session_required", "An approved panel session is required")
+            return
     await _execute(hass, connection, msg, entry, request_id=msg["request_id"])
 
 
 async def _execute(hass, connection, msg, entry, *, request_id=None):
-    catalog = _catalog(hass, entry, connection.user, experience=request_id is not None)
+    catalog = _catalog(hass, entry, connection.user,
+                       experience=request_id is not None,
+                       panel_id=msg.get("panel_id") if request_id is not None else None)
     capability = next((item for item in catalog["capabilities"] if item["id"] == msg["capability_id"]), None)
     action = next((item for item in capability["actions"] if item["id"] == msg["action_id"]), None) if capability else None
     if action is None:

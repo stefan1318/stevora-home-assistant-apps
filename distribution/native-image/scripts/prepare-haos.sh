@@ -91,6 +91,7 @@ fi
 printf '%s %s\n' "$TARGET" "$feed_tag" > "$PUBLIC_DIR/release-feed"
 install -m 0644 "$SELF_DIR/web/index.html" "$PUBLIC_DIR/index.html"
 install -m 0644 "$SELF_DIR/web/app.css" "$PUBLIC_DIR/app.css"
+install -m 0644 "$SELF_DIR/web/stevora-home-night.jpg" "$PUBLIC_DIR/stevora-home-night.jpg"
 install -m 0644 "$SELF_DIR/web/stevora-login.css" "$PUBLIC_DIR/stevora-login.css"
 install -m 0644 "$SELF_DIR/web/stevora-login.png" "$PUBLIC_DIR/stevora-login.png"
 install -m 0644 "$SELF_DIR/web/setup.js" "$PUBLIC_DIR/setup.js"

@@ -88,7 +88,13 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Продължи","Continue"));
   }
-  async function deviceEntities(title, edit){
+  async function deviceEntities(title, edit, selectedId){
+    if(selectedId){
+      const config=await call({type:"stevora/admin/rooms/get"});
+      const entity=config.entities.find(item=>item.entity_id===selectedId);
+      if(!entity)throw Error(l("Устройството вече е недостъпно.","The device is no longer available."));
+      return edit(config,entity);
+    }
     const [config, registrations, devices]=await Promise.all([
       call({type:"stevora/admin/rooms/get"}),
       call({type:"config/entity_registry/list"}),
@@ -132,7 +138,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         form.append(button);
       });
   }
-  async function devices(){
+  async function devices(selectedId){
     await deviceEntities(l("Управление на устройства","Device Manager"),(s,e)=>{
       const id=e.entity_id;
       const p=s.device_profiles[id]||{}, available=e.available_controls||[];
@@ -162,7 +168,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         if(v.automatic)delete profile.controls;else profile.controls=available.filter(k=>v[k]);
         await call({type:"stevora/admin/devices/update",expected_revision:s.revision,profiles:{[id]:profile}});await refresh();
       });
-    });
+    },selectedId);
   }
   async function localizedDevices(){
     const config=await call({type:"stevora/admin/rooms/get"});
@@ -182,7 +188,7 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       });
     },l("Редактирай","Edit"));
   }
-  async function visibility(){
+  async function visibility(selectedId){
     await deviceEntities(l("Видимост на устройство","Device visibility"),(s,e)=>{
       const modes=[["default",l("Автоматично","Automatic")],["exclude",l("Изключи","Exclude")]];
       if(!e.disabled&&!e.hidden)modes.splice(1,0,["include",l("Включи","Include")]);
@@ -196,6 +202,33 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
           entities:[{entity_id:e.entity_id,visibility:mode}]});
         await refresh();
       });
+    },selectedId);
+  }
+  async function registry(selectedId){
+    if(!selectedId)return;
+    const entity=await call({type:"config/entity_registry/get",entity_id:selectedId});
+    const options=[
+      ["hidden_by",l("Видимост в Home Assistant","Home Assistant visibility"),l("Покажи","Show"),l("Скрий","Hide")],
+      ["disabled_by",l("Активност в Home Assistant","Home Assistant availability"),l("Активирай","Enable"),l("Деактивирай","Disable")],
+    ].filter(([key])=>entity[key]===null||entity[key]==="user");
+    if(!options.length){
+      showResult(selectedId,l("Настройките се управляват от интеграцията.","The integration manages these settings."));
+      return;
+    }
+    editor(entity.name||selectedId,options.map(([key,label,yes,no])=>
+      pick(key,label,[["active",yes],["inactive",no]],entity[key]===null?"active":"inactive")),async values=>{
+      const changes=Object.fromEntries(options.flatMap(([key])=>{
+        const next=values[key]==="active"?null:"user";
+        return next===entity[key]?[]:[[key,next]];
+      }));
+      if(!Object.keys(changes).length)return;
+      const current=await call({type:"config/entity_registry/get",entity_id:selectedId});
+      if(Object.keys(changes).some(key=>current[key]!==entity[key]))
+        throw Error(l("Записът е променен. Отворете настройките отново.","The entry changed. Reopen device settings."));
+      const result=await call({type:"config/entity_registry/update",entity_id:selectedId,...changes});
+      await refresh();
+      if(result?.require_restart)
+        showResult(selectedId,l("Нужно е рестартиране на Home Assistant.","Home Assistant needs a restart."));
     });
   }
   async function assist(){
@@ -216,12 +249,26 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
     const s=await call({type:"stevora/os/v2/panel/list",...request});
     const states={pending:l("Чака одобрение","Awaiting approval"),approved:l("Одобрен","Approved"),revoked:l("Достъпът е отнет","Revoked")};
     const title=l("Стенни панели","Wall Panel Manager");
-    if(!s.panels.length){
-      showResult(title,l("Няма заявки за стенни панели.","No wall panel enrollment requests."));
-      return;
-    }
-    const choices=s.panels.map(panel=>[panel.panel_id,[panel.name,panel.account_name,states[panel.status]].filter(Boolean).join(" · ")]);
-    editor(title,[pick("panel",l("Панел","Panel"),choices,choices[0][0])],({panel})=>{
+    const accountOption="__panel_accounts__";
+    const choices=[[accountOption,l("Управление на Panels акаунти","Manage Panels accounts")],
+      ...s.panels.map(panel=>[panel.panel_id,[panel.name,panel.account_name,states[panel.status]].filter(Boolean).join(" · ")])];
+    editor(title,[pick("panel",l("Панел или акаунт","Panel or account"),choices,choices[0][0])],({panel})=>{
+      if(panel===accountOption){
+        const users=(s.accounts||[]).filter(user=>user.active);
+        if(!users.length)throw Error(l("Няма активни неадминистративни акаунти.","No active non-admin accounts."));
+        editor(l("Общ акаунт за панелите","Shared Panels account"),[
+          pick("user_id",l("Home Assistant акаунт","Home Assistant account"),
+            users.map(user=>[user.id,user.name+((s.panel_account_ids||[]).includes(user.id)?" · Panels":"")]),users[0].id),
+          pick("mode",l("Роля","Role"),
+            [["panels",l("Panels — без Mobile App / Presence","Panels — no Mobile App / Presence")],
+             ["user",l("Обикновен потребител","Regular user")]],"panels")
+        ],async v=>{
+          await call({type:"stevora/os/v2/panel/accounts/assign",...request,
+            expected_revision:s.config_revision,user_id:v.user_id,enabled:v.mode==="panels"});
+          await refresh();
+        });
+        return;
+      }
       const selected=s.panels.find(item=>item.panel_id===panel);
       if(!selected)return;
       const rooms=entries(s.rooms);
@@ -602,11 +649,11 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
           l("Панелът ще се свърже отново при прекъсване.","The panel will reconnect if the connection drops.")));
     }finally{hostOperation=false;}
   }
-  const actions={rooms,devices,localizedDevices,visibility,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,importBackup,backupSchedule,mfa,pipelines,
+  const actions={rooms,devices,localizedDevices,visibility,registry,assist,wallPanels,general,network,profile,password,issueToken,revokeToken,accounts,newAccount,restore,importBackup,backupSchedule,mfa,pipelines,
     check:async()=>{
       const s=await rest("/api/config/core/check_config","POST");
       showResult(l("Проверка на конфигурацията","Configuration check"),
         [s.result,s.errors,s.warnings].filter(Boolean).map(value=>typeof value==="string"?value:JSON.stringify(value,null,2)).join("\n"));
     }};
-  return {closeAll,exportBackup,integrationSettings,run:action=>actions[action]?actions[action]():host(action)};
+  return {closeAll,exportBackup,integrationSettings,run:(action,selectedId)=>actions[action]?actions[action](selectedId):host(action)};
 }

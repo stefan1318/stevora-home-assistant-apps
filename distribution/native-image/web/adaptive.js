@@ -101,16 +101,17 @@ const StevoraAdaptive = (() => {
     return [...byDevice.values()];
   }
 
-  function renderPhysical(groups,states,locale,stateLabel,customIcon){
+  function renderPhysical(groups,states,locale,stateLabel,customIcon,quick){
     return '<div class="cards">'+groups.map(group=>{
-      if(!group.grouped)return tile(group.featured,states,locale,stateLabel,customIcon);
+      if(!group.grouped)return quickTile(group.featured,tile(group.featured,states,locale,stateLabel,customIcon),quick);
       const item=group.featured,state=reading(item,states.get(item.entity_id),"state",locale,stateLabel);
       const glyph=customIcon(item.icon)||icon(item.classification?.category);
-      return '<button type="button" class="device-card adaptive-device" data-physical-device="'+
+      const detail='<button type="button" class="device-card adaptive-device" data-physical-device="'+
         esc(group.deviceId)+'" data-capability-card="'+esc(item.id)+'" data-live-state="'+liveState(states.get(item.entity_id))+'"><span class="tile-icon" aria-hidden="true">'+
         esc(glyph)+'</span><span><strong>'+esc(group.title)+'</strong><small data-observation="state">'+esc(state)+
         '</small><small>'+group.members.length+' '+(locale==="bg"?"функции и показания":"functions and readings")+
         '</small></span></button>';
+      return quickTile(item,detail,quick);
     }).join("")+'</div>';
   }
 
@@ -178,8 +179,15 @@ const StevoraAdaptive = (() => {
       +'</strong><small data-observation="state">'+esc(state)+'</small></span></button>';
   }
 
-  function render(items, states, locale, stateLabel, customIcon=()=>null) {
-    return '<div class="cards">'+items.map(item=>tile(item,states,locale,stateLabel,customIcon)).join("")+'</div>';
+  function quickTile(item,detail,quick) {
+    if(!quick)return detail;
+    return '<div class="device-tile">'+detail+'<div class="device-quick" data-quick-capability="'+
+      esc(item.id)+'">'+quick(item)+'</div></div>';
+  }
+
+  function render(items, states, locale, stateLabel, customIcon=()=>null, quick) {
+    return '<div class="cards">'+items.map(item=>quickTile(item,tile(item,states,locale,stateLabel,customIcon),quick))
+      .join("")+'</div>';
   }
 
   function deviceSummary(capabilities, area, isTechnical) {
@@ -211,5 +219,5 @@ const StevoraAdaptive = (() => {
     return [...rows.values()];
   }
 
-  return {API, deviceSummary, mergeStateSnapshot, valid, categories, rows, reading, liveState, energyReading, energyHistory, render, physicalGroups, renderPhysical, icon, label};
+  return {API, deviceSummary, mergeStateSnapshot, valid, categories, rows, reading, liveState, energyReading, energyHistory, render, physicalGroups, renderPhysical,quickTile, icon, label};
 })();

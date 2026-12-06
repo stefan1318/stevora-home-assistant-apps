@@ -15,7 +15,11 @@ with sync_playwright() as pw:
     memory_page.route("http://stevora.test/", lambda route: route.fulfill(
         content_type="text/html", body="""<nav id="navigation"><button data-view="lighting"><span></span></button>
         <button data-view="scenes"><span></span></button><button data-view="assist"><span></span></button></nav>
-        <span id="current-title"></span><button id="lang-toggle"></button><main id="screen"></main>"""))
+        <span id="current-title"></span><button id="lang-toggle"></button><div id="notice"></div><main id="screen"></main>"""))
+    memory_page.route("**/stevora-home-night.jpg", lambda route: route.fulfill(
+        path=WEB / "stevora-home-night.jpg", content_type="image/jpeg"))
+    memory_page.route("**/stevora-192.png", lambda route: route.fulfill(
+        path=Path("custom_components/stevora_os/frontend/icons/stevora-192.png"), content_type="image/png"))
     memory_page.goto("http://stevora.test/")
     memory_page.add_script_tag(path=str(WEB / "adaptive.js"))
     for script in ("controls.js", "management.js"):
@@ -37,6 +41,29 @@ with sync_playwright() as pw:
           measurements:["state"],unit:"W",availability:"available",read_only:true,actions:[]});
         state.adaptiveStates.set("sensor.preview_power",{state:"850",attributes:{unit_of_measurement:"W"}});
         state.adaptiveCatalog.systems.push({category:"energy",labels:{en:"Energy"},capability_ids:["sensor.preview_power"]});
+        if(view==="home"){
+          state.currentUser={id:"visual-user"};
+          state.stevoraManifest.installation_id="test-home";
+          state.temperatureUnit="°C";
+          const contact={id:"binary_sensor.preview_contact",entity_id:"binary_sensor.preview_contact",
+            names:{en:"Entry contact"},area_id:"hall",classification:{category:"security"},
+            measurements:["state"],availability:"available",read_only:true,actions:[]};
+          state.adaptiveCatalog.capabilities.push(contact);
+          state.adaptiveCatalog.systems.push({category:"security",labels:{en:"Security"},capability_ids:[contact.id]});
+          state.adaptiveStates.set(contact.entity_id,{state:"off",attributes:{}});
+
+          const thermostat={entity_id:"climate.preview",state:"heat",attributes:{
+            friendly_name:"Hall thermostat",current_temperature:21.5,temperature:22}};
+          state.entities.push(thermostat);
+          state.adaptiveStates.set(thermostat.entity_id,thermostat);
+          state.adaptiveCatalog.capabilities.push({id:thermostat.entity_id,entity_id:thermostat.entity_id,
+            names:{en:"Hall thermostat"},area_id:"hall",classification:{category:"climate"},
+            measurements:["current_temperature"],availability:"available",read_only:false,
+            actions:[{id:"temperature",labels:{en:"Set temperature"},parameters:{
+              temperature:{type:"number",min:16,max:30,step:0.5}}}]});
+          state.adaptiveCatalog.systems.push({category:"climate",labels:{en:"Climate"},
+            capability_ids:[thermostat.entity_id]});
+        }
         if(view==="climate"){controlTest.climate();return;}
         if(view==="details"){
           await deviceDetails("sensor.room");
@@ -55,7 +82,14 @@ with sync_playwright() as pw:
           return;
         }
         state.view=view==="energy"?"system:energy":view==="administration"?"system":view;
+        nav();
         renderContent();
+      };
+      window.updatePreviewThermostat = () => {
+        const sample = state.adaptiveStates.get("climate.preview");
+        updateAdaptiveReading("climate.preview", {
+          ...sample, attributes: {...sample.attributes, current_temperature: 22.5},
+        });
       };
       window.networkTest = {
         open(){
@@ -173,8 +207,9 @@ with sync_playwright() as pw:
             classification:{category}, availability:state==="unavailable"?"unavailable":"available", measurements:["state"],
             device_id:id.includes(".hub")?"device:hub":id, diagnostic:id==="sensor.hub_diagnostic",
             read_only:id.startsWith("sensor."),
-            actions:id.startsWith("switch.")?
-              [{id:"turn_on",labels:{en:"Turn on"},parameters:{}}]:[],
+            actions:/^(switch|light|fan)\./.test(id)?
+              [{id:"turn_on",labels:{en:"Turn on"},parameters:{}},
+               {id:"turn_off",labels:{en:"Turn off"},parameters:{}}]:[],
           }));
           const states=items.map(([id,name,area,category,icon,state])=>({
             entity_id:id,state,attributes:{friendly_name:name},
@@ -277,7 +312,7 @@ with sync_playwright() as pw:
     memory_page.evaluate("controlTest.mediaAndVacuum()")
     memory_page.locator('[data-detail="media_player.tv"]').click()
     appliance=memory_page.get_by_role("dialog")
-    expect(appliance.get_by_role("button",name="Turn on",exact=True)).to_be_visible()
+    expect(appliance.get_by_role("switch",name="Turn on",exact=True)).to_be_visible()
     volume=appliance.get_by_label("Volume (%)", exact=True)
     expect(volume).to_have_value("23")
     volume.fill("41")
@@ -372,21 +407,21 @@ with sync_playwright() as pw:
     memory_page.evaluate("controlTest.render()")
     expect(memory_page.get_by_role("heading",name="Office",exact=True)).to_be_visible()
     expect(memory_page.get_by_role("heading",name="Hall",exact=True)).to_be_visible()
-    expect(memory_page.get_by_role("button",name="Desk light")).to_contain_text("🌈")
+    expect(memory_page.locator('[data-detail="switch.desk"]')).to_contain_text("🌈")
     expect(memory_page.locator('[data-view="system:fans"]')).to_have_text("🌀 Fans")
     expect(memory_page.locator("#screen select[name=category]")).to_have_count(0)
-    memory_page.get_by_role("button",name="Desk light").click()
+    memory_page.locator('[data-detail="switch.desk"]').click()
     desk = memory_page.get_by_role("dialog", name="Desk light")
-    desk.get_by_role("button", name="Turn on", exact=True).click()
+    desk.get_by_role("switch", name="Turn on", exact=True).click()
     assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.desk"
     desk.get_by_role("button", name="Close", exact=True).click()
-    memory_page.get_by_role("button",name="Hall light").click()
+    memory_page.locator('[data-detail="light.hall"]').click()
     expect(memory_page.get_by_role("dialog")).to_be_visible()
     expect(memory_page.get_by_role("heading",name="Hall light")).to_be_visible()
     memory_page.get_by_role("dialog").get_by_role("button", name="Close").click()
     memory_page.evaluate('controlTest.filter("Reading 7")')
     expect(memory_page.locator('[data-physical-device]')).to_have_count(1)
-    memory_page.get_by_role("button",name="Test Hub").click()
+    memory_page.locator('[data-physical-device="device:hub"]').click()
     hub=memory_page.get_by_role("dialog",name="Test Hub")
     expect(hub.get_by_role("heading",name="Power",exact=True)).to_be_visible()
     expect(hub.get_by_role("heading",name="Reading 7",exact=True)).to_be_visible()
@@ -394,13 +429,20 @@ with sync_playwright() as pw:
     expect(hub.get_by_role("heading",name="Hub diagnostic")).to_be_hidden()
     hub.get_by_text("Diagnostics and configuration",exact=True).click()
     expect(hub.get_by_text("Unavailable",exact=True)).to_be_visible()
-    hub.get_by_role("button",name="Turn on",exact=True).click()
+    hub.get_by_role("switch",name="Turn on",exact=True).click()
     assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.hub"
     memory_page.evaluate("controlTest.removeReading()")
     expect(hub.get_by_role("heading",name="Reading 0",exact=True)).to_be_hidden()
     hub.get_by_role("button",name="Close").click()
     memory_page.evaluate("controlTest.mediaAndVacuum()")
     memory_page.locator('[data-detail="climate.range"]').click()
+    expect(appliance.locator(".climate-console .climate-dial")).to_be_visible()
+    expect(appliance.locator("dl")).to_have_count(0)
+    gear = appliance.locator('.climate-console-toolbar summary[aria-label="Device settings"]')
+    expect(gear).to_be_visible()
+    gear.click()
+    expect(appliance.get_by_role("button", name="Device profile")).to_be_visible()
+    gear.click()
     appliance.get_by_label("Lower setpoint", exact=True).fill("20.5")
     appliance.get_by_label("Upper setpoint", exact=True).fill("24.5")
     appliance.get_by_role("button", name="Set temperature range", exact=True).click()
@@ -501,22 +543,55 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_text("Recovery fixture", exact=True)).to_be_visible()
     expect(memory_page.get_by_text("Full · 1 MiB · Local backup folder, Test share")).to_be_visible()
     expect(memory_page.get_by_role("button", name="Restore local backup")).to_be_visible()
+    memory_page.evaluate("visualPreview('home')")
+    expect(memory_page.get_by_role("heading", name="My home")).to_be_visible()
+    thermostat = memory_page.locator(".home-thermostat")
+    expect(thermostat).to_contain_text("21.5")
+    expect(memory_page.locator(".home-security").get_by_role("button", name="Entry contact")).to_be_visible()
+    expect(memory_page.locator(".home-security [data-quick-action]")).to_have_count(0)
+    memory_page.evaluate("updatePreviewThermostat()")
+    expect(thermostat).to_contain_text("22.5")
+    memory_page.get_by_role("button", name="Raise temperature · Hall thermostat").click()
+    assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"temperature": 22.5}
+    desk_power = memory_page.get_by_role("switch", name="Turn on · Desk light")
+    expect(desk_power).to_have_attribute("aria-checked", "false")
+    desk_power.click()
+    assert memory_page.evaluate("deviceCalls.at(-1).capability_id") == "switch.desk"
+    assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "turn_on"
+    expect(memory_page.get_by_role("dialog")).to_have_count(0)
+    fan_power = memory_page.get_by_role("switch", name="Turn off · Desk fan")
+    expect(fan_power).to_have_attribute("aria-checked", "true")
+    fan_power.click()
+    assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "turn_off"
+    assert memory_page.evaluate("deviceCalls.at(-1).confirmed") is False
+    memory_page.get_by_role("button", name="Reorder", exact=True).click()
+    memory_page.get_by_role("button", name="Move down · Desk light").click()
+    memory_page.get_by_role("button", name="Done", exact=True).click()
+    expect(memory_page.locator(".home-inventory [data-detail]").first).to_have_attribute("data-detail", "light.hall")
+    memory_page.evaluate("visualPreview('home')")
+    expect(memory_page.locator(".home-inventory [data-detail]").first).to_have_attribute("data-detail", "light.hall")
+    memory_page.locator(".home-inventory [data-detail]").first.click()
+    expect(memory_page.get_by_role("dialog")).to_be_visible()
+    expect(memory_page.get_by_text("Device settings", exact=True)).to_be_visible()
+    memory_page.locator("dialog[open]").evaluate_all("(dialogs) => dialogs.forEach(dialog => dialog.close())")
+    memory_page.evaluate("localStorage.clear()")
     if target := os.environ.get("STEVORA_VISUAL_OUTPUT"):
         output = Path(target)
         output.mkdir(parents=True, exist_ok=True)
-        baseline = Path(os.environ["STEVORA_VISUAL_BASELINE"]).read_text()
+        baseline_path = os.environ.get("STEVORA_VISUAL_BASELINE")
+        baseline = Path(baseline_path).read_text() if baseline_path else None
         current = (WEB / "app.css").read_text()
         memory_page.emulate_media(reduced_motion="reduce")
         shell = (WEB / "index.html").read_text()
         memory_page.evaluate("""markup => {
           const parsed = new DOMParser().parseFromString(markup, "text/html");
           const root = parsed.querySelector(".app-shell");
-          for (const id of ["navigation", "current-title", "lang-toggle", "screen"]) {
+          for (const id of ["current-title", "lang-toggle", "screen"]) {
             const fixture = document.getElementById(id);
             if (fixture && root.querySelector("#"+id)) root.querySelector("#"+id).replaceWith(fixture);
           }
           document.body.replaceChildren(root);
-          document.querySelectorAll(".sidebar img").forEach(image=>image.remove());
+
         }""", shell)
         screens = {
             "home": ".dashboard-overview", "rooms": ".room-grid",
@@ -532,18 +607,28 @@ with sync_playwright() as pw:
         expect(search).to_be_focused()
         search.fill("absent room")
         expect(memory_page.get_by_text("No rooms match this name.")).to_be_visible()
-        for width, height in ((1440, 1000), (820, 1180), (390, 844)):
+        for width, height in ((1440, 1000), (1180, 820), (820, 1180), (390, 844), (844, 390)):
             memory_page.set_viewport_size({"width": width, "height": height})
             for view, selector in screens.items():
-                style = memory_page.add_style_tag(content=baseline)
                 memory_page.evaluate("view => visualPreview(view)", view)
-                expect(memory_page.locator(selector).first).to_be_visible()
-                before = memory_page.screenshot(path=str(output / f"{view}-{width}-1.1.5-css.png"), animations="disabled")
-                style.evaluate("(node) => node.remove()")
+                before = None
+                if baseline is not None:
+                    style = memory_page.add_style_tag(content=baseline)
+                    expect(memory_page.locator(selector).first).to_be_visible()
+                    before = memory_page.screenshot(animations="disabled")
+                    style.evaluate("(node) => node.remove()")
                 style = memory_page.add_style_tag(content=current)
-                assert memory_page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ux-generation').trim()") == "3"
-                assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                after = memory_page.screenshot(path=str(output / f"{view}-{width}-3.0.png"), animations="disabled")
-                assert before != after, (view, width)
+                expect(memory_page.locator(selector).first).to_be_visible()
+                assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (view, width, height)
+                if view == "home" and width == 1440:
+                    tiles = memory_page.locator(".home-inventory .device-tile")
+                    first = tiles.nth(0).bounding_box()
+                    second = tiles.nth(1).bounding_box()
+                    assert first["y"] == second["y"] and first["x"] < second["x"], (first, second)
+                after = memory_page.screenshot(
+                    path=str(output / f"{view}-{width}x{height}-premium-2.png"), animations="disabled"
+                )
+                if before is not None:
+                    assert before != after, (view, width, height)
                 style.evaluate("(node) => node.remove()")
     browser.close()

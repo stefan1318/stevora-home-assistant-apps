@@ -21,71 +21,104 @@ function climateRange(attrs, temperatureUnit) {
   const upper=mixed ? min+Math.floor(((max-32)*5/9-min)/step)*step : max;
   return upper>min ? {min,max:upper,step} : null;
 }
-function climatePanel({entity, allowed, apply, tr, error, temperatureUnit}) {
-  const panel = document.createElement("section");
-  panel.className = "climate-panel";
-  let pending = false;
-  function render() {
-    const current = entity();
-    if (!current) return;
-    const attrs = current.attributes || {};
-    const value = attrs.temperature;
-    const focus = panel.contains(document.activeElement) && document.activeElement.dataset.control;
-    panel.replaceChildren();
-    function caption(text) {
-      const p = document.createElement("p");
-      p.textContent = text;
-      panel.append(p);
-    }
-    function button(parent, label, id, disabled, action) {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.dataset.control = id;
-      b.disabled = pending || disabled;
-      b.onclick = async () => {
-        if (pending) return;
-        pending = true;
-        error.textContent = "";
-        render();
-        try { await action(); }
-        catch (e) { error.textContent = e.message; }
-        finally { pending = false; render(); }
-      };
-      parent.append(b);
-      return b;
-    }
-    if (Number.isFinite(value)) {
-      caption(tr("Зададена температура","Target temperature"));
-      const row = document.createElement("div");
-      row.className = "setpoint";
-      const output = document.createElement("strong");
-      const unit=temperatureUnit || "°";
-      output.textContent = value + unit;
-      const range=climateRange(attrs,temperatureUnit);
-      function adjust(label, delta) {
-        const next = range && Number((value + delta*range.step).toFixed(4));
-        button(row,label,label,!range || !allowed("temperature") || next < range.min || next > range.max,
-          () => apply("temperature","set_temperature",{temperature:next}));
-      }
-      adjust("−",-1); row.append(output); adjust("+",1);
-      panel.append(row);
-      if(range && allowed("temperature"))caption(tr("Стъпка ","Step ") + range.step + unit +
-        " · " + range.min + "–" + range.max + unit);
-    }
-    if (attrs.hvac_modes?.length && allowed("hvac_mode")) {
-      caption(tr("Режим на работа","Operating mode"));
-      const grid = document.createElement("div");
-      grid.className = "hvac-modes";
-      for (const mode of attrs.hvac_modes) {
-        button(grid,consumerState(mode,tr),mode,!allowed("hvac_mode"),
-          () => apply("hvac_mode","set_hvac_mode",{hvac_mode:mode}))
-          .setAttribute("aria-pressed",String(current.state === mode));
-      }
-      panel.append(grid);
-    }
-    if (focus) Array.from(panel.querySelectorAll("button")).find(b=>b.dataset.control===focus)?.focus();
+function climatePanel({entity, allowed, apply, tr, error, temperatureUnit, schema}) {
+  const panel=document.createElement("section");
+  panel.className="climate-panel climate-console";
+  const toolbar=document.createElement("div"),layout=document.createElement("div");
+  toolbar.className="climate-console-toolbar";
+  layout.className="climate-console-layout";
+  panel.append(toolbar,layout);
+  let pending=false;
+  async function send(key,service,data){
+    if(pending||!allowed(key))return;
+    pending=true;error.textContent="";render();
+    try{await apply(key,service,data);}
+    catch(e){error.textContent=e.message;}
+    finally{pending=false;render();}
   }
-  return {panel,render};
+  function render(){
+    const current=entity();
+    if(!current)return;
+    const attrs=current.attributes||{},value=attrs.temperature,unit=temperatureUnit||"°";
+    const selectable=!["unknown","unavailable"].includes(current.state);
+    const focus=panel.contains(document.activeElement)&&document.activeElement.dataset.control;
+    layout.replaceChildren();
+    function node(parent,tag,text,className){
+      const element=document.createElement(tag);
+      if(text!=null)element.textContent=text;
+      if(className)element.className=className;
+      parent.append(element);return element;
+    }
+    const controls=node(layout,"div",null,"climate-console-controls");
+    const dialPanel=node(layout,"div",null,"climate-console-dial");
+    const modeIcons={cool:"❄",fan_only:"✣",dry:"◈",auto:"⟳",heat:"♨",heat_cool:"↔",off:"⏻"};
+    const modeOptions=schema?schema("hvac_mode")?.options:attrs.hvac_modes;
+    if(allowed("hvac_mode")&&modeOptions?.length){
+      node(controls,"p",tr("Режим на работа","Operating mode"));
+      const modes=node(controls,"div",null,"hvac-modes");
+      for(const mode of modeOptions){
+        const button=node(modes,"button",null,"climate-mode");
+        node(button,"span",modeIcons[mode]||"◉","climate-mode-icon").setAttribute("aria-hidden","true");
+        node(button,"span",consumerState(mode,tr));
+        button.dataset.control="mode:"+mode;
+        button.setAttribute("aria-pressed",String(current.state===mode));
+        button.disabled=pending||!selectable;
+        button.onclick=()=>{if(current.state!==mode)void send("hvac_mode","set_hvac_mode",{hvac_mode:mode});};
+      }
+    }
+    const options=node(controls,"div",null,"climate-console-options");
+    for(const [key,list,label] of [
+      ["fan_mode","fan_modes",tr("Вентилатор","Fan speed")],
+      ["swing_mode","swing_modes",tr("Жалузи","Air direction")],
+      ["preset_mode","preset_modes",tr("Профил","Preset")],
+    ]){
+      const values=schema?schema(key)?.options:attrs[list];
+      if(!allowed(key)||!values?.length)continue;
+      const field=node(options,"label",label);
+      const select=node(field,"select");
+      select.dataset.control=key;select.disabled=pending||!selectable;
+      if(!values.includes(attrs[key])){const placeholder=new Option("—","",true,true);placeholder.disabled=true;select.add(placeholder);}
+      for(const option of values)select.add(new Option(consumerState(option,tr),option));
+      if(values.includes(attrs[key]))select.value=attrs[key];
+      select.onchange=()=>send(key,"set_"+key,{[key]:select.value});
+    }
+    if(!controls.querySelector("button, select"))controls.hidden=true;
+    const dial=node(dialPanel,"div",null,"climate-dial");
+    const issued=schema?.("temperature");
+    const fallback=climateRange(attrs,temperatureUnit);
+    const step=Number.isFinite(issued?.step)&&issued.step>0?issued.step:
+      Number.isFinite(attrs.target_temp_step)&&attrs.target_temp_step>0?attrs.target_temp_step:1;
+    const range=schema?issued&&{min:issued.min,max:Math.min(issued.max,fallback?.max??issued.max),step}:fallback;
+    const bounded=range&&[range.min,range.max,range.step].every(Number.isFinite)&&range.max>range.min&&range.step>0;
+    if(bounded&&Number.isFinite(value)){
+      dial.style.setProperty("--climate-progress",Math.max(0,Math.min(1,(value-range.min)/(range.max-range.min)))*270+"deg");
+      dial.classList.add("has-range");
+    }
+    const reading=node(dial,"div",null,"climate-dial-reading");
+    node(reading,"span",tr("В стаята","Room temperature"));
+    node(reading,"strong",Number.isFinite(attrs.current_temperature)?attrs.current_temperature+unit:"—");
+    if(Number.isFinite(attrs.current_humidity))node(reading,"span",tr("Влажност ","Humidity ")+attrs.current_humidity+"%");
+    const row=node(dialPanel,"div",null,"setpoint");
+    if(Number.isFinite(value)){
+      const adjust=(symbol,delta,label)=>{
+        const button=node(row,"button",symbol);
+        button.dataset.control="temperature:"+delta;
+        button.setAttribute("aria-label",label);
+        const next=bounded?Number((value+delta*range.step).toPrecision(12)):null;
+        button.disabled=pending||!selectable||!allowed("temperature")||next===null||next<range.min||next>range.max;
+        button.onclick=()=>send("temperature","set_temperature",{temperature:next});
+      };
+      if(allowed("temperature")&&bounded)adjust("−",-1,tr("Намали температурата","Decrease temperature"));
+      const target=node(row,"div",null,"climate-setpoint-label");
+      node(target,"span",tr("Зададена температура","Target temperature"));
+      node(target,"strong",value+unit);
+      if(allowed("temperature")&&bounded)adjust("+",1,tr("Повиши температурата","Increase temperature"));
+    }else if(Number.isFinite(attrs.target_temp_low)&&Number.isFinite(attrs.target_temp_high)){
+      node(row,"span",tr("Зададен диапазон","Target range")+" "+attrs.target_temp_low+"–"+attrs.target_temp_high+unit);
+    }
+    if(focus) Array.from(panel.querySelectorAll("button, select")).find(input=>input.dataset.control===focus)?.focus();
+  }
+  return {panel,render,toolbar};
 }
 function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temperatureUnit, observations}) {
   const current = entity();
@@ -129,7 +162,7 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
   };
   for (const [key,[label,service,field,spec]] of Object.entries(controls)) {
     if (!allowed(key) || (spec?.options && !spec.options.length)) continue;
-    if (domain==="climate" && (key==="hvac_mode" || key==="temperature" && Number.isFinite(attrs.temperature))) continue;
+    if (domain==="climate" && ["hvac_mode","fan_mode","swing_mode","preset_mode"].includes(key)) continue;
     const form = document.createElement("form");
     form.dataset.control=key;
     let input;
@@ -172,6 +205,12 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
     };
   }
   const power=document.createElement("button");
+  power.className="power-switch";
+  power.setAttribute("role","switch");
+  const powerLabel=document.createElement("span"),powerThumb=document.createElement("span");
+  powerLabel.className="power-switch-label";powerThumb.className="power-switch-thumb";
+  powerLabel.setAttribute("aria-hidden","true");powerThumb.setAttribute("aria-hidden","true");
+  power.append(powerLabel,powerThumb);
   power.onclick=async()=>{
     if(power.disabled)return;
     power.disabled=true;
@@ -185,14 +224,15 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
   let climate;
   if(domain==="climate"){
     climate=climatePanel({entity,allowed,apply,tr,error,temperatureUnit});
-    content.append(climate.panel,status);
+    content.append(climate.panel);
     if(fields.childElementCount){
       const details=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent=tr("Допълнителни контроли","Additional controls");
-      details.append(summary,fields);content.append(details);
+      details.append(summary,fields);climate.panel.append(details);
     }
   }else content.append(status,power,fields);
-  content.append(readings,error);
+  if(!climate)content.append(readings);
+  (climate?.panel||content).append(error);
   const refresh = () => {
     const next=entity();
     if (!next || !profile()) {content.hidden=true;return;}
@@ -200,7 +240,10 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
     climate?.render();
     power.hidden=!allowed("toggle") || !["on","off"].includes(next.state);
     power.disabled=power.hidden;
-    power.textContent=next.state==="on"?tr("Изключи","Turn off"):tr("Включи","Turn on");
+    const on=next.state==="on";
+    power.setAttribute("aria-checked",String(on));
+    power.setAttribute("aria-label",on?tr("Изключи","Turn off"):tr("Включи","Turn on"));
+    powerLabel.textContent=on?tr("ВКЛ","ON"):tr("ИЗКЛ","OFF");
     readings.replaceChildren();
     for(const key of observations || ["current_temperature"]){
       const value=next.attributes?.[key];
@@ -215,7 +258,7 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
       input.disabled=!allowed(input.closest("form").dataset.control);
     status.textContent=(climate?tr("Текущ режим: ","Current mode: "):"")+[consumerState(next.state,tr),next.attributes?.unit_of_measurement].filter(Boolean).join(" · ");
   };
-  return {content,refresh};
+  return {content,refresh,settingsSlot:climate?.toolbar};
 }
 
 function stevoraDeviceDialog(name,caption,tr){
@@ -245,16 +288,42 @@ function showStevoraDeviceDialog(dialog,refresh){
   refresh();
 }
 
+function stevoraDeviceSettings(dialog, entityId, settings, tr, iconOnly=false) {
+  const section=document.createElement("details");
+  const heading=document.createElement("summary");
+  const label=tr("Настройки на устройството","Device settings");
+  heading.textContent=iconOnly?"⚙︎":label;
+  if(iconOnly){
+    section.className="climate-settings-menu";
+    heading.setAttribute("aria-label",label);
+    heading.title=label;
+  }
+  section.append(heading);
+  for(const [action,label] of [["devices",tr("Профил","Device profile")],["visibility",tr("Видимост в STEVORA","STEVORA visibility")],
+    ["registry",tr("Активност и видимост в HA","HA availability and visibility")]]){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=label;
+    button.onclick=()=>{
+      dialog.close();
+      settings(action,entityId);
+    };
+    section.append(button);
+  }
+  return section;
+}
+
 function openStevoraDevice(options){
   const {name,id,tr}=options, panel=options.panel?options.panel():stevoraCapabilityPanel(options);
   const dialog=stevoraDeviceDialog(name,id.startsWith("climate.")?tr("Климатизация","Climate"):tr("Устройство","Device"),tr);
   dialog.append(panel.content);
+  if(options.settings)(panel.settingsSlot||dialog).append(stevoraDeviceSettings(dialog,id,options.settings,tr,Boolean(panel.settingsSlot)));
   showStevoraDeviceDialog(dialog,()=>{
     if(!(options.active?options.active():options.entity()&&options.profile()))dialog.close();else panel.refresh();
   });
 }
 
-function openStevoraPhysicalDevice({name,members,active,tr}){
+function openStevoraPhysicalDevice({name,members,active,tr,settings}){
   const dialog=stevoraDeviceDialog(name,tr("Физическо устройство","Physical device"),tr);
   dialog.classList.add("physical-device-sheet");
   const technical=document.createElement("details");
@@ -268,6 +337,8 @@ function openStevoraPhysicalDevice({name,members,active,tr}){
     title.textContent=member.name;
     const panel=member.panel?member.panel():stevoraCapabilityPanel(member);
     section.append(title,panel.content);
+    const id=member.entity()?.entity_id;
+    if(settings&&id)(panel.settingsSlot||section).append(stevoraDeviceSettings(dialog,id,settings,tr,Boolean(panel.settingsSlot)));
     (member.technical?technical:dialog).append(section);
     return {section,member,panel};
   });
