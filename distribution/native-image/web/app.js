@@ -330,7 +330,6 @@
     const content=document.createElement("div"),status=document.createElement("p"),form=document.createElement("div");
     const error=document.createElement("p"),readings=document.createElement("dl");
     error.setAttribute("role","status");
-    content.append(status,readings,form,error);
     const isClimate=current()?.entity_id?.startsWith("climate.");
     function climateAction(key){
       const action=state.connected&&state.ws===socket&&!current()?.read_only&&current()?.actions?.find(candidate=>candidate.id===key);
@@ -352,24 +351,29 @@
         }finally{state.deviceCommands.delete(id);}
       },
     }):null;
-    if(climate)content.prepend(climate.panel);
+    if(climate){
+      content.append(climate.panel);
+      climate.panel.append(form,error);
+    }else content.append(status,readings,form,error);
     let renderedActions=null;
     function refresh(){
       const item=current(),snapshot=entity();
       content.hidden=!item||!snapshot;
       if(content.hidden)return;
       climate?.render();
-      status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
-      readings.replaceChildren();
-      for(const key of item.measurements||[]){
-        if(key==="state")continue;
-        const value=snapshot.attributes?.[key];
-        if(!["number","string","boolean"].includes(typeof value))continue;
-        const label=document.createElement("dt"),reading=document.createElement("dd");
-        label.textContent=StevoraAdaptive.label(key,locale);
-        reading.textContent=key==="volume_level"&&typeof value==="number"?Math.round(value*100)+"%":
-          StevoraAdaptive.reading(item,snapshot,key,locale,raw=>consumerState(raw,tr));
-        readings.append(label,reading);
+      if(!climate){
+        status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
+        readings.replaceChildren();
+        for(const key of item.measurements||[]){
+          if(key==="state")continue;
+          const value=snapshot.attributes?.[key];
+          if(!["number","string","boolean"].includes(typeof value))continue;
+          const label=document.createElement("dt"),reading=document.createElement("dd");
+          label.textContent=StevoraAdaptive.label(key,locale);
+          reading.textContent=key==="volume_level"&&typeof value==="number"?Math.round(value*100)+"%":
+            StevoraAdaptive.reading(item,snapshot,key,locale,raw=>consumerState(raw,tr));
+          readings.append(label,reading);
+        }
       }
       const actions=state.connected&&state.ws===socket&&!item.read_only?item.actions:[];
       const on=powerState(item.entity_id,snapshot);
@@ -464,7 +468,7 @@
       }
     }
     refresh();
-    return {content,refresh};
+    return {content,refresh,settingsSlot:climate?.toolbar};
   }
   function managementButton(key,bg,en){
     return '<button data-management="'+key+'">'+esc(tr(bg,en))+'</button>';

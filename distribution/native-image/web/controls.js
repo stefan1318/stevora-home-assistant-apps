@@ -24,6 +24,10 @@ function climateRange(attrs, temperatureUnit) {
 function climatePanel({entity, allowed, apply, tr, error, temperatureUnit, schema}) {
   const panel=document.createElement("section");
   panel.className="climate-panel climate-console";
+  const toolbar=document.createElement("div"),layout=document.createElement("div");
+  toolbar.className="climate-console-toolbar";
+  layout.className="climate-console-layout";
+  panel.append(toolbar,layout);
   let pending=false;
   async function send(key,service,data){
     if(pending||!allowed(key))return;
@@ -38,15 +42,15 @@ function climatePanel({entity, allowed, apply, tr, error, temperatureUnit, schem
     const attrs=current.attributes||{},value=attrs.temperature,unit=temperatureUnit||"°";
     const selectable=!["unknown","unavailable"].includes(current.state);
     const focus=panel.contains(document.activeElement)&&document.activeElement.dataset.control;
-    panel.replaceChildren();
+    layout.replaceChildren();
     function node(parent,tag,text,className){
       const element=document.createElement(tag);
       if(text!=null)element.textContent=text;
       if(className)element.className=className;
       parent.append(element);return element;
     }
-    const controls=node(panel,"div",null,"climate-console-controls");
-    const dialPanel=node(panel,"div",null,"climate-console-dial");
+    const controls=node(layout,"div",null,"climate-console-controls");
+    const dialPanel=node(layout,"div",null,"climate-console-dial");
     const modeIcons={cool:"❄",fan_only:"✣",dry:"◈",auto:"⟳",heat:"♨",heat_cool:"↔",off:"⏻"};
     const modeOptions=schema?schema("hvac_mode")?.options:attrs.hvac_modes;
     if(allowed("hvac_mode")&&modeOptions?.length){
@@ -114,7 +118,7 @@ function climatePanel({entity, allowed, apply, tr, error, temperatureUnit, schem
     }
     if(focus) Array.from(panel.querySelectorAll("button, select")).find(input=>input.dataset.control===focus)?.focus();
   }
-  return {panel,render};
+  return {panel,render,toolbar};
 }
 function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temperatureUnit, observations}) {
   const current = entity();
@@ -220,14 +224,15 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
   let climate;
   if(domain==="climate"){
     climate=climatePanel({entity,allowed,apply,tr,error,temperatureUnit});
-    content.append(climate.panel,status);
+    content.append(climate.panel);
     if(fields.childElementCount){
       const details=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent=tr("Допълнителни контроли","Additional controls");
-      details.append(summary,fields);content.append(details);
+      details.append(summary,fields);climate.panel.append(details);
     }
   }else content.append(status,power,fields);
-  content.append(readings,error);
+  if(!climate)content.append(readings);
+  (climate?.panel||content).append(error);
   const refresh = () => {
     const next=entity();
     if (!next || !profile()) {content.hidden=true;return;}
@@ -253,7 +258,7 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
       input.disabled=!allowed(input.closest("form").dataset.control);
     status.textContent=(climate?tr("Текущ режим: ","Current mode: "):"")+[consumerState(next.state,tr),next.attributes?.unit_of_measurement].filter(Boolean).join(" · ");
   };
-  return {content,refresh};
+  return {content,refresh,settingsSlot:climate?.toolbar};
 }
 
 function stevoraDeviceDialog(name,caption,tr){
@@ -283,10 +288,16 @@ function showStevoraDeviceDialog(dialog,refresh){
   refresh();
 }
 
-function stevoraDeviceSettings(dialog, entityId, settings, tr) {
+function stevoraDeviceSettings(dialog, entityId, settings, tr, iconOnly=false) {
   const section=document.createElement("details");
   const heading=document.createElement("summary");
-  heading.textContent=tr("Настройки на устройството","Device settings");
+  const label=tr("Настройки на устройството","Device settings");
+  heading.textContent=iconOnly?"⚙︎":label;
+  if(iconOnly){
+    section.className="climate-settings-menu";
+    heading.setAttribute("aria-label",label);
+    heading.title=label;
+  }
   section.append(heading);
   for(const [action,label] of [["devices",tr("Профил","Device profile")],["visibility",tr("Видимост в STEVORA","STEVORA visibility")],
     ["registry",tr("Активност и видимост в HA","HA availability and visibility")]]){
@@ -306,7 +317,7 @@ function openStevoraDevice(options){
   const {name,id,tr}=options, panel=options.panel?options.panel():stevoraCapabilityPanel(options);
   const dialog=stevoraDeviceDialog(name,id.startsWith("climate.")?tr("Климатизация","Climate"):tr("Устройство","Device"),tr);
   dialog.append(panel.content);
-  if(options.settings)dialog.append(stevoraDeviceSettings(dialog,id,options.settings,tr));
+  if(options.settings)(panel.settingsSlot||dialog).append(stevoraDeviceSettings(dialog,id,options.settings,tr,Boolean(panel.settingsSlot)));
   showStevoraDeviceDialog(dialog,()=>{
     if(!(options.active?options.active():options.entity()&&options.profile()))dialog.close();else panel.refresh();
   });
@@ -327,7 +338,7 @@ function openStevoraPhysicalDevice({name,members,active,tr,settings}){
     const panel=member.panel?member.panel():stevoraCapabilityPanel(member);
     section.append(title,panel.content);
     const id=member.entity()?.entity_id;
-    if(settings&&id)section.append(stevoraDeviceSettings(dialog,id,settings,tr));
+    if(settings&&id)(panel.settingsSlot||section).append(stevoraDeviceSettings(dialog,id,settings,tr,Boolean(panel.settingsSlot)));
     (member.technical?technical:dialog).append(section);
     return {section,member,panel};
   });

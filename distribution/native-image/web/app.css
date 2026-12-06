@@ -546,13 +546,33 @@ button.power-switch:focus-visible { outline: 2px solid #a9c5ff; outline-offset: 
 @media (prefers-reduced-motion: reduce) { .power-switch-thumb { transition: none; } }
 
 .climate-console {
-  display: grid;
-  gap: 18px;
+  position: relative;
   padding: clamp(12px, 3vw, 22px);
   border: 1px solid #405479;
   border-radius: 22px;
   background: radial-gradient(ellipse at 70% 40%, #254e70, #151e33 72%);
 }
+.climate-console-layout { display: grid; gap: 18px; }
+.climate-console > div:empty, .climate-console > p:empty { display: none; }
+.climate-console-toolbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.climate-settings-menu { position: relative; z-index: 1; }
+.climate-settings-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 21px;
+}
+.climate-settings-menu summary::-webkit-details-marker { display: none; }
+.climate-settings-menu[open] {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+.climate-settings-menu button { padding: 6px 12px; }
 .climate-console .hvac-modes { grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); gap: 6px; }
 .climate-mode { display: grid; justify-items: center; gap: 2px; padding: 5px 8px; }
 .climate-mode-icon { color: #a7dbff; font-size: 19px; line-height: 1; }
@@ -576,8 +596,8 @@ button.power-switch:focus-visible { outline: 2px solid #a9c5ff; outline-offset: 
 .climate-setpoint-label strong { font-size: 21px; }
 @media (min-width: 720px) {
   .device-sheet:has(.climate-console) { width: min(820px, calc(100% - 32px)); max-width: none; }
-  .climate-console:has(.climate-console-controls:not([hidden])) { grid-template-columns: 1fr 1fr; align-items: center; }
+  .climate-console-layout:has(.climate-console-controls:not([hidden])) { grid-template-columns: 1fr 1fr; align-items: center; }
   .climate-console-controls { grid-column: 2; grid-row: 1; }
   .climate-console-dial { grid-column: 1; grid-row: 1; }
-  .climate-console:not(:has(.climate-console-controls:not([hidden]))) .climate-console-dial { grid-column: auto; }
+  .climate-console-layout:not(:has(.climate-console-controls:not([hidden]))) .climate-console-dial { grid-column: auto; }
 }
