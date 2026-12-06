@@ -942,6 +942,12 @@
       ? '<section class="home-module home-energy"><header><h2>'+esc(tr("Енергия","Energy"))+
         '</h2><button data-view="system:energy">'+esc(tr("История","History"))+'</button></header>'+
         '<div data-energy-overview>'+ (energyOverview(catalog,true)||empty())+'</div></section>':"";
+    const securityItems=catalog?StevoraAdaptive.rows(catalog,"security","","",locale)
+      .filter(item=>!isTechnicalCapability(item)).slice(0,4):[];
+    const security=securityItems.length?'<section class="home-module home-security"><header><h2>'+
+      esc(tr("Сигурност","Security"))+'</h2><button data-view="system:security">'+
+      esc(tr("Всички","View all"))+'</button></header>'+
+      StevoraAdaptive.render(securityItems,state.adaptiveStates,locale,label,profileGlyph)+'</section>':"";
     const summary=catalog?[[t("rooms"),rooms.length],[t("devices"),counts.devices],
       [tr("Показания","Readings"),counts.measurements],[tr("Недостъпни","Unavailable"),counts.unavailable]]
       :[[t("rooms"),rooms.length],[tr("Достъпни записи","Available entities"),count()]];
@@ -965,7 +971,7 @@
       '<div class="room-grid">'+roomTiles(rooms)+'</div></section></div>'+
       '<aside class="home-rail" aria-label="'+esc(tr("Състояние на дома","Home status"))+'">'+
       '<section class="home-module home-climate"><header><h2>'+esc(t("climate"))+'</h2></header>'+climate+
-      '</section>'+energy+recent+'</aside></div>';
+      '</section>'+energy+security+recent+'</aside></div>';
   }
   function entityScreen(view){
     const domain={lighting:"light",climate:"climate",scenes:"scene",automations:"automation"}[view]||"all";

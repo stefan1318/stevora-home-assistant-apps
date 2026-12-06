@@ -45,6 +45,13 @@ with sync_playwright() as pw:
           state.currentUser={id:"visual-user"};
           state.stevoraManifest.installation_id="test-home";
           state.temperatureUnit="°C";
+          const contact={id:"binary_sensor.preview_contact",entity_id:"binary_sensor.preview_contact",
+            names:{en:"Entry contact"},area_id:"hall",classification:{category:"security"},
+            measurements:["state"],availability:"available",read_only:true,actions:[]};
+          state.adaptiveCatalog.capabilities.push(contact);
+          state.adaptiveCatalog.systems.push({category:"security",labels:{en:"Security"},capability_ids:[contact.id]});
+          state.adaptiveStates.set(contact.entity_id,{state:"off",attributes:{}});
+
           const thermostat={entity_id:"climate.preview",state:"heat",attributes:{
             friendly_name:"Hall thermostat",current_temperature:21.5,temperature:22}};
           state.entities.push(thermostat);
@@ -533,6 +540,8 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_role("heading", name="My home")).to_be_visible()
     thermostat = memory_page.locator(".home-thermostat")
     expect(thermostat).to_contain_text("21.5")
+    expect(memory_page.locator(".home-security").get_by_role("button", name="Entry contact")).to_be_visible()
+    expect(memory_page.locator(".home-security [data-quick-action]")).to_have_count(0)
     memory_page.evaluate("updatePreviewThermostat()")
     expect(thermostat).to_contain_text("22.5")
     memory_page.get_by_role("button", name="Raise temperature · Hall thermostat").click()

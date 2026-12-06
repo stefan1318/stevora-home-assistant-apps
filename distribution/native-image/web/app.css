@@ -369,7 +369,7 @@ main { max-width: 1520px; padding: var(--space); }
 .home-module > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .home-module h2 { font-size: 1rem; margin: 0; }
 .home-module .cards { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.home-inventory .adaptive-device, .home-climate .adaptive-device {
+.home-inventory .adaptive-device, .home-climate .adaptive-device, .home-security .adaptive-device {
   min-height: 58px;
   flex-direction: row;
   justify-content: flex-start;
@@ -380,7 +380,7 @@ main { max-width: 1520px; padding: var(--space); }
   border-radius: 10px;
   box-shadow: none;
 }
-.home-inventory .tile-icon, .home-climate .tile-icon { width: 34px; height: 34px; font-size: 19px; }
+.home-inventory .tile-icon, .home-climate .tile-icon, .home-security .tile-icon { width: 34px; height: 34px; font-size: 19px; }
 .home-module .room-grid { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
 .home-module .room-tile { min-height: 68px; padding: 12px; }
 .home-energy [data-energy-overview] > .panel { padding: 0; background: none; border: 0; box-shadow: none; margin: 0; }
