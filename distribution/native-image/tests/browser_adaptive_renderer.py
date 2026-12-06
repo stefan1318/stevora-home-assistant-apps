@@ -312,7 +312,7 @@ with sync_playwright() as pw:
     memory_page.evaluate("controlTest.mediaAndVacuum()")
     memory_page.locator('[data-detail="media_player.tv"]').click()
     appliance=memory_page.get_by_role("dialog")
-    expect(appliance.get_by_role("button",name="Turn on",exact=True)).to_be_visible()
+    expect(appliance.get_by_role("switch",name="Turn on",exact=True)).to_be_visible()
     volume=appliance.get_by_label("Volume (%)", exact=True)
     expect(volume).to_have_value("23")
     volume.fill("41")
@@ -412,7 +412,7 @@ with sync_playwright() as pw:
     expect(memory_page.locator("#screen select[name=category]")).to_have_count(0)
     memory_page.locator('[data-detail="switch.desk"]').click()
     desk = memory_page.get_by_role("dialog", name="Desk light")
-    desk.get_by_role("button", name="Turn on", exact=True).click()
+    desk.get_by_role("switch", name="Turn on", exact=True).click()
     assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.desk"
     desk.get_by_role("button", name="Close", exact=True).click()
     memory_page.locator('[data-detail="light.hall"]').click()
@@ -429,7 +429,7 @@ with sync_playwright() as pw:
     expect(hub.get_by_role("heading",name="Hub diagnostic")).to_be_hidden()
     hub.get_by_text("Diagnostics and configuration",exact=True).click()
     expect(hub.get_by_text("Unavailable",exact=True)).to_be_visible()
-    hub.get_by_role("button",name="Turn on",exact=True).click()
+    hub.get_by_role("switch",name="Turn on",exact=True).click()
     assert memory_page.evaluate("deviceCalls.filter(call => call.type.endsWith('/action')).at(-1).capability_id") == "switch.hub"
     memory_page.evaluate("controlTest.removeReading()")
     expect(hub.get_by_role("heading",name="Reading 0",exact=True)).to_be_hidden()
@@ -546,11 +546,15 @@ with sync_playwright() as pw:
     expect(thermostat).to_contain_text("22.5")
     memory_page.get_by_role("button", name="Raise temperature · Hall thermostat").click()
     assert memory_page.evaluate("deviceCalls.at(-1).parameters") == {"temperature": 22.5}
-    memory_page.get_by_role("button", name="Turn on · Desk light").click()
+    desk_power = memory_page.get_by_role("switch", name="Turn on · Desk light")
+    expect(desk_power).to_have_attribute("aria-checked", "false")
+    desk_power.click()
     assert memory_page.evaluate("deviceCalls.at(-1).capability_id") == "switch.desk"
     assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "turn_on"
     expect(memory_page.get_by_role("dialog")).to_have_count(0)
-    memory_page.get_by_role("button", name="Turn off · Desk fan").click()
+    fan_power = memory_page.get_by_role("switch", name="Turn off · Desk fan")
+    expect(fan_power).to_have_attribute("aria-checked", "true")
+    fan_power.click()
     assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "turn_off"
     assert memory_page.evaluate("deviceCalls.at(-1).confirmed") is False
     memory_page.get_by_role("button", name="Reorder", exact=True).click()

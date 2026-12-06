@@ -172,6 +172,12 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
     };
   }
   const power=document.createElement("button");
+  power.className="power-switch";
+  power.setAttribute("role","switch");
+  const powerLabel=document.createElement("span"),powerThumb=document.createElement("span");
+  powerLabel.className="power-switch-label";powerThumb.className="power-switch-thumb";
+  powerLabel.setAttribute("aria-hidden","true");powerThumb.setAttribute("aria-hidden","true");
+  power.append(powerLabel,powerThumb);
   power.onclick=async()=>{
     if(power.disabled)return;
     power.disabled=true;
@@ -200,7 +206,10 @@ function stevoraCapabilityPanel({id, entity, profile, canControl, call, tr, temp
     climate?.render();
     power.hidden=!allowed("toggle") || !["on","off"].includes(next.state);
     power.disabled=power.hidden;
-    power.textContent=next.state==="on"?tr("Изключи","Turn off"):tr("Включи","Turn on");
+    const on=next.state==="on";
+    power.setAttribute("aria-checked",String(on));
+    power.setAttribute("aria-label",on?tr("Изключи","Turn off"):tr("Включи","Turn on"));
+    powerLabel.textContent=on?tr("ВКЛ","ON"):tr("ИЗКЛ","OFF");
     readings.replaceChildren();
     for(const key of observations || ["current_temperature"]){
       const value=next.attributes?.[key];

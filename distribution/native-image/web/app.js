@@ -349,11 +349,16 @@
         readings.append(label,reading);
       }
       const actions=state.connected&&state.ws===socket&&!item.read_only?item.actions:[];
-      const signature=JSON.stringify(actions||[]);
+      const on=powerState(item.entity_id,snapshot);
+      const power=on===null?null:actions?.find(action=>action.id===(on?"turn_off":"turn_on")&&
+        !Object.keys(action.parameters||{}).length);
+      const signature=JSON.stringify([actions||[],power?on:null]);
       if(renderedActions===signature)return;
       renderedActions=signature;
       form.replaceChildren();
       for(const action of actions||[]){
+        if(power&&action!==power&&["turn_on","turn_off","toggle"].includes(action.id)&&
+          !Object.keys(action.parameters||{}).length)continue;
         const fields=Object.entries(action.parameters||{});
         if(fields.some(([,spec])=>!["enum","number","integer","rgb","boolean","secret"].includes(spec.type)))continue;
         const row=document.createElement("form"),button=document.createElement("button");
@@ -394,6 +399,13 @@
           input.required=spec.type!=="boolean";label.append(input);row.append(label);
           return {key,spec,input};
         });
+        if(action===power){
+          button.className="power-switch";
+          button.setAttribute("role","switch");
+          button.setAttribute("aria-checked",String(on));
+          button.setAttribute("aria-label",button.textContent);
+          button.innerHTML=powerSwitchMarkup(on);
+        }
         row.append(button);form.append(row);
         row.addEventListener("submit",async event=>{
           event.preventDefault();
@@ -409,7 +421,7 @@
           const label=active.names?.[locale]||active.entity_id;
           const preview=inputs.flatMap(({spec,input},index)=>spec.type==="secret"?[]:
             [spec.type==="boolean"?values[index]:input.value]);
-          if(operation.confirmation_required&&!confirm([button.textContent,label,...preview].join(" · ")+"?"))return;
+          if(operation.confirmation_required&&!confirm([operation.labels?.[locale]||operation.id,label,...preview].join(" · ")+"?"))return;
           const parameters=Object.fromEntries(inputs.map(({key,spec,input},index)=>{
             if(spec.type==="secret")input.value="";
             return [key,values[index]];
@@ -1439,6 +1451,18 @@
       (regular.length?roomSections(regular,item=>item.area_id,render):technical.length?"":empty())+details+
       (category==="energy"?energyHistoryControls(catalog):"");
   }
+  function powerState(id,snapshot){
+    const value=snapshot?.state,domain=id.split(".")[0];
+    if(!value||["unavailable","unknown"].includes(value))return null;
+    if(["light","switch","fan","input_boolean","humidifier"].includes(domain))
+      return ["on","off"].includes(value)?value==="on":null;
+    if(["climate","media_player"].includes(domain))return value!=="off";
+    return null;
+  }
+  function powerSwitchMarkup(on){
+    return '<span class="power-switch-label" aria-hidden="true">'+
+      esc(on?tr("ВКЛ","ON"):tr("ИЗКЛ","OFF"))+'</span><span class="power-switch-thumb" aria-hidden="true"></span>';
+  }
   function quickActions(item) {
     if(!state.connected||item.read_only||item.advanced_child||isTechnicalCapability(item))return [];
     const snapshot=state.adaptiveStates.get(item.entity_id);
@@ -1474,9 +1498,12 @@
   function renderQuickActions(item) {
     return quickActions(item).map(({key,label,description})=>{
       const name=item.names?.[locale]||item.entity_id;
-      return '<button type="button" data-quick-action="'+esc(key)+'" aria-label="'+
+      const on=powerState(item.entity_id,state.adaptiveStates.get(item.entity_id));
+      const power=on!==null&&key===(on?"turn_off":"turn_on");
+      return '<button type="button" data-quick-action="'+esc(key)+'" '+(power?
+        'class="power-switch" role="switch" aria-checked="'+on+'" ':'')+'aria-label="'+
         esc((description||label)+" · "+name)+'" '+(state.deviceCommands.has(item.entity_id)?" disabled":"")+'>'+
-        esc(label)+'</button>';
+        (power?powerSwitchMarkup(on):esc(label))+'</button>';
     }).join("");
   }
   function updateQuickActions(item) {
