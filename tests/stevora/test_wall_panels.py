@@ -165,6 +165,46 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.command(self.api.session, self.user))[1]["status"], "revoked")
         self.assertEqual(self.projection(self.manifest, self.user, panel=association())["entities"], [])
 
+    async def test_central_panel_can_be_assigned_multiple_rooms_without_privilege_escalation(self):
+        await self.command(self.api.enroll, self.user, name="Central control")
+        result, approved = await self.command(
+            self.api.configure, self.admin, expected_revision=1,
+            status="approved", room_id="living", allowed_room_ids=["studio", "living"],
+        )
+        self.assertEqual(result, "ok")
+        self.assertEqual(approved["allowed_room_ids"], ["living", "studio"])
+        panel = self.api.panel_for_user(self.hass, self.entry, self.user, self.panel_id)
+        projection = self.projection(self.manifest, self.user, panel=panel)
+        self.assertEqual({room["id"] for room in projection["rooms"]}, {"living", "studio"})
+        self.assertEqual({e["entity_id"] for e in projection["entities"]},
+                         {"light.living", "light.studio"})
+        # The account cannot control light.studio even though the panel has
+        # explicitly been assigned the studio room.
+        self.assertEqual(projection["controllable_entities"], ["light.living"])
+
+    async def test_room_assignment_preserves_empty_room_without_granting_ha_access(self):
+        self.user.permissions = _Permissions({"light.living"}, {"light.living"})
+        await self.command(self.api.enroll, self.user, name="Central control")
+        status, approved = await self.command(
+            self.api.configure, self.admin, expected_revision=1,
+            status="approved", room_id="living", allowed_room_ids=["studio"],
+        )
+        self.assertEqual(status, "ok")
+        self.assertEqual(approved["allowed_room_ids"], ["living", "studio"])
+        panel = self.api.panel_for_user(self.hass, self.entry, self.user, self.panel_id)
+        projection = self.projection(self.manifest, self.user, panel=panel)
+        self.assertEqual({room["id"] for room in projection["rooms"]}, {"living", "studio"})
+        self.assertEqual([entity["entity_id"] for entity in projection["entities"]], ["light.living"])
+        self.assertEqual(projection["mappings"]["studio"], [])
+        self.assertEqual(projection["controllable_entities"], ["light.living"])
+        listed, result = await self.command(self.api.list_panels, self.admin)
+        self.assertEqual(listed, "ok")
+        self.assertEqual(result["panels"][0]["account_visible_room_ids"], ["living"])
+        self.assertEqual(await self.command(
+            self.api.configure, self.admin, expected_revision=2,
+            status="approved", room_id="foreign", allowed_room_ids=["studio"],
+        ), ("error", "invalid_room"))
+
     async def test_action_receipt_requires_scope_confirmation_and_a_single_service_call(self):
         await self.command(self.api.enroll, self.user, name="Panel")
         await self.command(self.api.configure, self.admin, expected_revision=1,
