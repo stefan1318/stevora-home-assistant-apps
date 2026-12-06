@@ -613,6 +613,11 @@ with sync_playwright() as pw:
                 style = memory_page.add_style_tag(content=current)
                 expect(memory_page.locator(selector).first).to_be_visible()
                 assert memory_page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (view, width, height)
+                if view == "home" and width == 1440:
+                    tiles = memory_page.locator(".home-inventory .device-tile")
+                    first = tiles.nth(0).bounding_box()
+                    second = tiles.nth(1).bounding_box()
+                    assert first["y"] == second["y"] and first["x"] < second["x"], (first, second)
                 after = memory_page.screenshot(
                     path=str(output / f"{view}-{width}x{height}-premium-2.png"), animations="disabled"
                 )

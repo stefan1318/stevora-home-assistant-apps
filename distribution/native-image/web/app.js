@@ -331,11 +331,34 @@
     const error=document.createElement("p"),readings=document.createElement("dl");
     error.setAttribute("role","status");
     content.append(status,readings,form,error);
+    const isClimate=current()?.entity_id?.startsWith("climate.");
+    function climateAction(key){
+      const action=state.connected&&state.ws===socket&&!current()?.read_only&&current()?.actions?.find(candidate=>candidate.id===key);
+      if(!action||Object.keys(action.parameters||{}).length!==1)return null;
+      const spec=action.parameters[key];
+      if(key==="temperature")return spec?.type==="number"&&[spec.min,spec.max].every(Number.isFinite)&&spec.max>spec.min&&
+        Number.isFinite(entity()?.attributes?.temperature)?action:null;
+      return ["hvac_mode","fan_mode","swing_mode","preset_mode"].includes(key)&&spec?.type==="enum"&&spec.options?.length?action:null;
+    }
+    const climate=isClimate?climatePanel({entity,tr,error,temperatureUnit:state.temperatureUnit,
+      allowed:key=>Boolean(climateAction(key)),schema:key=>climateAction(key)?.parameters[key],
+      apply:async (key,_service,values)=>{
+        const active=current(),operation=climateAction(key),id=active?.entity_id;
+        if(!operation||state.deviceCommands.has(id))return;
+        if(operation.confirmation_required&&!confirm([operation.labels?.[locale]||key,...Object.values(values)].join(" · ")+"?"))return;
+        state.deviceCommands.add(id);
+        try{if(!await submitExperienceAction(active,operation,values,operation.confirmation_required))throw new Error(tr("Командата е отказана","Command rejected"));
+          await loadData();
+        }finally{state.deviceCommands.delete(id);}
+      },
+    }):null;
+    if(climate)content.prepend(climate.panel);
     let renderedActions=null;
     function refresh(){
       const item=current(),snapshot=entity();
       content.hidden=!item||!snapshot;
       if(content.hidden)return;
+      climate?.render();
       status.textContent=StevoraAdaptive.reading(item,snapshot,"state",locale,value=>consumerState(value,tr));
       readings.replaceChildren();
       for(const key of item.measurements||[]){
@@ -352,11 +375,12 @@
       const on=powerState(item.entity_id,snapshot);
       const power=on===null?null:actions?.find(action=>action.id===(on?"turn_off":"turn_on")&&
         !Object.keys(action.parameters||{}).length);
-      const signature=JSON.stringify([actions||[],power?on:null]);
+      const signature=JSON.stringify([actions||[],power?on:null,climate?Boolean(climateAction("temperature")):null]);
       if(renderedActions===signature)return;
       renderedActions=signature;
       form.replaceChildren();
       for(const action of actions||[]){
+        if(climate&&climateAction(action.id))continue;
         if(power&&action!==power&&["turn_on","turn_off","toggle"].includes(action.id)&&
           !Object.keys(action.parameters||{}).length)continue;
         const fields=Object.entries(action.parameters||{});

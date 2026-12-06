@@ -22,13 +22,13 @@ with sync_playwright() as pw:
           document.dispatchEvent(new Event('stevora-device-update'));
         }});
     }""")
-    page.get_by_role("button", name="+", exact=True).click()
+    page.get_by_role("button", name="Increase temperature", exact=True).click()
     expect(page.locator(".setpoint strong")).to_have_text("31°C")
-    expect(page.get_by_role("button", name="+", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="Increase temperature", exact=True)).to_be_disabled()
     page.get_by_role("button", name="Cooling", exact=True).click()
-    expect(page.get_by_role("button", pressed=True)).to_have_text("Cooling")
-    page.get_by_text("Additional controls").click()
-    expect(page.get_by_role("combobox")).to_be_visible()
+    expect(page.get_by_role("button", name="Cooling", pressed=True)).to_be_visible()
+    expect(page.get_by_role("combobox", name="Fan speed")).to_be_visible()
+    expect(page.locator(".climate-dial")).to_be_visible()
     page.get_by_role("button", name="Close").click()
     page.evaluate("""async () => {
       const entity={entity_id:'climate.test',name:'AC',available_controls:[]};

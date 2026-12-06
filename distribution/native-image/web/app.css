@@ -420,9 +420,6 @@ main { max-width: 1520px; padding: var(--space); }
 }
 .home-temperature strong { font-size: 2rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .home-thermostat small { color: var(--muted); }
-@media (min-width: 860px) and (max-width: 1250px) {
-  .home-inventory .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 .device-tile { min-width: 0; }
 .device-tile > :first-child { width: 100%; }
@@ -450,15 +447,24 @@ main { max-width: 1520px; padding: var(--space); }
   font-size: .8rem;
   font-weight: 650;
 }
-@media (min-width: 1251px) {
-  .home-inventory .device-tile:has(.device-quick:not(:empty)) {
+.home-inventory { container-type: inline-size; }
+.home-inventory .cards > .device-tile:has(.device-quick > :nth-child(2)) { grid-column: 1 / -1; }
+.home-inventory .device-tile > .adaptive-device { min-width: 0; overflow-wrap: anywhere; }
+@container (min-width: 350px) {
+  .home-inventory .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+@container (min-width: 790px) {
+  .home-inventory .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (min-width: 620px) {
+  .home-inventory .device-tile:has(.device-quick > :only-child) {
     grid-template-columns: minmax(0, 1fr) auto;
-    border-radius: 10px;
+    align-items: stretch;
   }
-  .home-inventory .device-tile:has(.device-quick:not(:empty)) > :first-child {
-    border-radius: 10px 0 0 10px;
-    border-block-width: 0;
+  .home-inventory .device-tile:has(.device-quick > :only-child) > .adaptive-device {
     border-inline-end-width: 0;
+    border-radius: 10px 0 0 10px;
   }
 }
 
@@ -538,3 +544,40 @@ button.power-switch[aria-checked="true"] {
 .power-switch[aria-checked="true"] .power-switch-thumb { transform: translateX(44px); }
 button.power-switch:focus-visible { outline: 2px solid #a9c5ff; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .power-switch-thumb { transition: none; } }
+
+.climate-console {
+  display: grid;
+  gap: 18px;
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid #405479;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 70% 40%, #254e70, #151e33 72%);
+}
+.climate-console .hvac-modes { grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); gap: 6px; }
+.climate-mode { display: grid; justify-items: center; gap: 2px; padding: 5px 8px; }
+.climate-mode-icon { color: #a7dbff; font-size: 19px; line-height: 1; }
+.climate-console-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(104px,1fr)); gap: 8px; margin-top: 12px; }
+.climate-console-options label { min-width: 0; font-size: .78rem; display: grid; gap: 4px; }
+.climate-console-options select { min-width: 0; width: 100%; }
+.climate-console-dial { display: grid; justify-items: center; gap: 12px; align-content: center; }
+.climate-dial { position: relative; display: grid; place-items: center; width: min(100%, 224px); aspect-ratio: 1; }
+.climate-dial::before {
+  content: ""; position: absolute; inset: 3%; border-radius: 50%;
+  background: conic-gradient(from 225deg,#7898b770 0 270deg,transparent 270deg);
+  mask: radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));
+}
+.climate-dial.has-range::before {
+  background: conic-gradient(from 225deg,#53d9ff 0 var(--climate-progress),#7898b770 var(--climate-progress) 270deg,transparent 270deg);
+}
+.climate-dial-reading,.climate-setpoint-label { display: grid; text-align: center; gap: 3px; }
+.climate-dial-reading span,.climate-setpoint-label span { color: #c4d6eb; font-size: .79rem; }
+.climate-dial-reading strong { font-size: clamp(32px, 8vw, 54px); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.climate-console .setpoint { justify-content: center; gap: 8px; }
+.climate-setpoint-label strong { font-size: 21px; }
+@media (min-width: 720px) {
+  .device-sheet:has(.climate-console) { width: min(820px, calc(100% - 32px)); max-width: none; }
+  .climate-console:has(.climate-console-controls:not([hidden])) { grid-template-columns: 1fr 1fr; align-items: center; }
+  .climate-console-controls { grid-column: 2; grid-row: 1; }
+  .climate-console-dial { grid-column: 1; grid-row: 1; }
+  .climate-console:not(:has(.climate-console-controls:not([hidden]))) .climate-console-dial { grid-column: auto; }
+}
