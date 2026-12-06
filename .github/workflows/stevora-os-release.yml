@@ -2,6 +2,10 @@ name: Publish signed STEVORA OS releases
 on:
   push:
     tags: ['stevora-os-lab-v*']
+    branches:
+      - release/stevora-os-lab-v1.3.3-candidate-20261206
+    paths:
+      - '.github/workflows/stevora-os-release.yml'
   workflow_dispatch:
     inputs:
       validate_existing_lab_utm:
@@ -62,11 +66,20 @@ jobs:
           APPROVER: ${{ github.triggering_actor }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_TYPE" = tag
-          test "$GITHUB_REF_NAME" != stevora-os-v0.0.0
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            test "$GITHUB_REF" = "refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206"
+            test "$GITHUB_EVENT_NAME" = push
+            test "$APPROVER" = stefan1318
+          else
+            test "$GITHUB_REF_TYPE" = tag
+            test "$GITHUB_REF_NAME" != stevora-os-v0.0.0
+          fi
           permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$APPROVER/permission" --jq .permission)
           test "$permission" = admin
-      - run: '[[ "$GITHUB_REF_NAME" =~ ^stevora-os-(lab-)?v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]'
+      - name: Verify the exact release version
+        env:
+          RELEASE_VERSION_TO_CHECK: ${{ github.ref == 'refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206' && 'stevora-os-lab-v1.3.3' || github.ref_name }}
+        run: '[[ "$RELEASE_VERSION_TO_CHECK" =~ ^stevora-os-(lab-)?v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]'
   publisher-certificate:
     needs: version
     runs-on: ubuntu-24.04
@@ -79,6 +92,15 @@ jobs:
           printf '%s\n' "${PUBLISHER_CERT:?missing release certificate}" |
             openssl x509 -out publisher.pem
           openssl x509 -in publisher.pem -checkend 0 -noout
+      - name: Require existing LAB 1.3.2 publisher trust anchor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline
+          gh release download stevora-os-lab-v1.3.2 --repo "$GITHUB_REPOSITORY" --pattern publisher-fingerprint.txt --dir baseline
+          openssl x509 -in publisher.pem -noout -fingerprint -sha256 > current-fingerprint.txt
+          diff -u baseline/publisher-fingerprint.txt current-fingerprint.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release-publisher-certificate
@@ -93,7 +115,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/stevora-os-native-utm-build.yml
   ova:
-    if: '!startsWith(github.ref, ''refs/tags/stevora-os-lab-v'')'
+    if: "!startsWith(github.ref, 'refs/tags/stevora-os-lab-v') && github.ref != 'refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206'"
     needs: publisher-certificate
     uses: ./.github/workflows/stevora-os-native-integrated-build.yml
   publish:
@@ -103,11 +125,11 @@ jobs:
       !inputs.validate_existing_lab_utm && github.ref_name == 'codex/unified-nextgen-os') ||
       (needs.pi.result == 'success' && needs.utm.result == 'success' &&
       (needs.ova.result == 'success' ||
-       (startsWith(github.ref, 'refs/tags/stevora-os-lab-v') && needs.ova.result == 'skipped'))))
+       ((startsWith(github.ref, 'refs/tags/stevora-os-lab-v') || github.ref == 'refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206') && needs.ova.result == 'skipped'))))
     runs-on: ubuntu-24.04
     environment: stevora-os-release
     env:
-      RELEASE_TAG: ${{ inputs.publish_existing_lab && 'stevora-os-lab-v1.3.0' || github.ref_name }}
+      RELEASE_TAG: ${{ inputs.publish_existing_lab && 'stevora-os-lab-v1.3.0' || (github.ref == 'refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206' && 'stevora-os-lab-v1.3.3' || github.ref_name) }}
     permissions:
       contents: write
       actions: read
@@ -183,6 +205,17 @@ jobs:
           cd signed
           shopt -s nullglob
           sha256sum *.raucb *.xz > SHA256SUMS.txt
+      - name: Create immutable LAB 1.3.3 source tag after signed validation
+        if: github.ref == 'refs/heads/release/stevora-os-lab-v1.3.3-candidate-20261206'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTOR" = stefan1318
+          test "$RELEASE_TAG" = stevora-os-lab-v1.3.3
+          # Ref creation must fail closed if the target already exists.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Publish verified release assets
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,15 +3,7 @@ name: STEVORA OS LAB 1.3.3 - UTM and Pi 4 candidate builds
 # Unprivileged validation of the release candidate. No secrets and NO publication.
 # Signed RAUC bundles are produced only by stevora-os-release.yml after tag approval.
 on:
-  # Push-only validation: do not grant repository write permissions on PR events.
-  push:
-    branches:
-      - release/stevora-os-lab-v1.3.3-candidate-20261206
-    paths:
-      - '.github/workflows/stevora-os-lab-133-candidate.yml'
-      - '.github/workflows/stevora-os-release.yml'
-      - 'distribution/native-image/**'
-      - 'custom_components/stevora/**'
+  # Candidate run has already passed. Keep available only for explicit dispatch.
   workflow_dispatch:
 
 permissions:
