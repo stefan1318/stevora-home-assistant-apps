@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import re
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
@@ -113,7 +114,7 @@ async def hub_events(hass, connection, msg):
         vol.Required("seq"): vol.All(int, vol.Range(min=0)),
     },
     vol.Optional("limit", default=40): vol.All(int, vol.Range(min=1, max=100)),
-    vol.Optional("panel_id"): vol.All(str, vol.Match(__import__("re").compile(r"[0-9a-f]{32}\Z"))),
+    vol.Optional("panel_id"): vol.All(str, vol.Match(re.compile(r"[0-9a-f]{32}\Z"))),
 })
 @websocket_api.async_response
 async def recover_hub_events(hass, connection, msg):
