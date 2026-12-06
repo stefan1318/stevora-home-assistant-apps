@@ -128,7 +128,7 @@ async def recover_hub_events(hass, connection, msg):
     user = connection.user
     controlled = sorted(entity_id for entity_id in ids
                         if user.is_admin or user.permissions.check_entity(entity_id, POLICY_CONTROL))
-    scope = sha256(json.dumps([entry.entry_id, user.id, user.is_admin, sorted(ids), controlled])
+    scope = sha256(json.dumps([entry.entry_id, user.id, user.is_admin, msg.get("panel_id"), sorted(ids), controlled])
                    .encode()).hexdigest()
     cursor = msg.get("cursor")
     page = hub.recover_events(ids, scope, cursor, msg["limit"])
