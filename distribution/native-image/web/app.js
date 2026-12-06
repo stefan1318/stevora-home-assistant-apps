@@ -1453,13 +1453,13 @@
       vacuum:snapshot.state==="cleaning"?["pause","return_to_base"]:["start","return_to_base"],
     }[domain]||[];
     const options=primary.flatMap(id=>{
-      const action=item.actions?.find(action=>action.id===id&&!Object.keys(action.parameters||{}).length);
+      const action=item.actions?.find(action=>action.id===id&&!action.confirmation_required&&!Object.keys(action.parameters||{}).length);
       return action?[{key:id,action,parameters:{},label:action.labels?.[locale]||id}]:[];
     });
     const target=item.actions?.find(action=>action.id==="temperature");
     const schema=target?.parameters?.temperature;
     const current=snapshot.attributes?.temperature;
-    if(domain==="climate"&&schema?.type==="number"&&Object.keys(target.parameters).length===1&&
+    if(domain==="climate"&&!target?.confirmation_required&&schema?.type==="number"&&Object.keys(target.parameters).length===1&&
       [current,schema.min,schema.max,schema.step].every(Number.isFinite)&&schema.step>0){
       const adjusted=[["temperature-down",-1,"−",tr("Намали температурата","Lower temperature")],
         ["temperature-up",1,"+",tr("Повиши температурата","Raise temperature")]];
@@ -1496,11 +1496,10 @@
     const selection=item&&quickActions(item).find(candidate=>candidate.key===button.dataset.quickAction);
     if(!selection||state.deviceCommands.has(item.entity_id))return;
     const {action,parameters}=selection;
-    if(action.confirmation_required&&!confirm(button.getAttribute("aria-label")+"?"))return;
     state.deviceCommands.add(item.entity_id);
     button.disabled=true;
     try{
-      if(await submitExperienceAction(item,action,parameters))
+      if(await submitExperienceAction(item,action,parameters,false))
         notice(tr("Командата е приета.","Command accepted."));
     }catch(error){notice(formatError(error),true);}
     finally{
@@ -1633,10 +1632,10 @@
     await call({type:"call_service",domain,service:action,target:{entity_id:id}});
     const entities=await call({type:"get_states"});state.entities=(entities||[]).filter(x=>deviceProfile(x.entity_id)&&!backlight(x));renderContent();
   }
-  async function submitExperienceAction(capability,operation,parameters={}){
+  async function submitExperienceAction(capability,operation,parameters={},confirmed=true){
     const installation=state.adaptiveCatalog.installation_id,requestId=uniqueID(),socket=state.ws;
     const receipt=await call({type:"stevora/os/v2/experience/action",schema_version:2,
-      installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,parameters,confirmed:true});
+      installation_id:installation,request_id:requestId,capability_id:capability.id,action_id:operation.id,parameters,confirmed});
     if(state.ws!==socket)return false;
     if(receipt?.installation_id!==installation||receipt.request_id!==requestId||receipt.status!=="accepted")
       throw new Error(tr("Липсва потвърждение от Hub.","The Hub did not acknowledge the command."));

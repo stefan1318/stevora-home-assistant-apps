@@ -552,6 +552,7 @@ with sync_playwright() as pw:
     expect(memory_page.get_by_role("dialog")).to_have_count(0)
     memory_page.get_by_role("button", name="Turn off · Desk fan").click()
     assert memory_page.evaluate("deviceCalls.at(-1).action_id") == "turn_off"
+    assert memory_page.evaluate("deviceCalls.at(-1).confirmed") is False
     memory_page.get_by_role("button", name="Reorder", exact=True).click()
     memory_page.get_by_role("button", name="Move down · Desk light").click()
     memory_page.get_by_role("button", name="Done", exact=True).click()

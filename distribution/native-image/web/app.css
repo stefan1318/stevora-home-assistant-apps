@@ -461,3 +461,43 @@ main { max-width: 1520px; padding: var(--space); }
     border-inline-end-width: 0;
   }
 }
+
+/* Device controls share the same raised and inset surfaces in tiles and sheets. */
+:is(.device-quick, .device-sheet) {
+  --control-surface: linear-gradient(145deg, #293752, #152032 72%);
+  --control-active: linear-gradient(110deg, #087b9e, #514c97 58%, #954576);
+  --control-shadow: 0 3px 6px #05091280, inset 0 1px #ffffff20;
+  accent-color: #9cb9ff;
+}
+:is(.device-quick, .device-sheet) :is(button, summary) {
+  min-height: 44px;
+  border: 1px solid #536585;
+  border-radius: 999px;
+  background: var(--control-surface);
+  color: #f3f5ff;
+  box-shadow: var(--control-shadow);
+}
+.device-quick button:not(:disabled),
+.device-sheet button[aria-pressed=true]:not(:disabled),
+.device-sheet form button[type=submit]:not(:disabled) {
+  background: var(--control-active);
+}
+:is(.device-quick, .device-sheet) button:active:not(:disabled) {
+  box-shadow: inset 0 2px 6px #080c18a0;
+}
+:is(.device-quick, .device-sheet) button:disabled {
+  opacity: .48;
+  box-shadow: none;
+}
+.device-sheet :is(select, input:not([type=checkbox],[type=radio],[type=range],[type=color])) {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  color: #f3f5ff;
+  border: 1px solid #536585;
+  border-radius: 14px;
+  background: #101928;
+  box-shadow: inset 0 2px 5px #05091299;
+}
+.device-sheet input[type=range] { width: 100%; min-height: 44px; }
+.device-sheet .setpoint button, .device-sheet .sheet-close { border-radius: 50%; }
