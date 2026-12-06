@@ -275,10 +275,14 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
       const flagOptions=[["approved",l("Одобри или промени","Approve or update")],["revoked",l("Отнеми достъпа","Revoke access")],
         ["reset",l("Разреши повторна регистрация","Allow re-enrollment")]];
       const seen=selected.last_seen?new Date(selected.last_seen).toLocaleString(currentLanguage()):l("Няма вход","Never connected");
+      const accessible=new Set(selected.account_visible_room_ids||[]);
       editor([selected.name,states[selected.status],seen].join(" · "),[
         pick("status",l("Действие","Action"),flagOptions,selected.status==="revoked"?"revoked":"approved"),
         pick("room_id",l("Основно помещение","Assigned room"),[["",l("Избери помещение","Choose a room")],...rooms],selected.room_id||""),
-        ...rooms.map(([id,name])=>field("room:"+id,l("Разреши ","Allow ")+name,selected.allowed_room_ids.includes(id),"checkbox")),
+        field("all_rooms",l("Централен панел — всички стаи","Central panel — all rooms"),
+          rooms.length>0&&rooms.every(([id])=>selected.allowed_room_ids.includes(id)),"checkbox"),
+        ...rooms.map(([id,name])=>field("room:"+id,l("Разреши ","Allow ")+name+
+          (accessible.has(id)?"":l(" · Няма достъпни HA устройства"," · No HA devices visible")),selected.allowed_room_ids.includes(id),"checkbox")),
         pick("language",l("Език","Language"),[["bg","Български"],["en","English"]],selected.language),
         pick("orientation",l("Ориентация","Orientation"),[
           ["auto",l("Автоматична","Automatic")],["portrait",l("Портретна","Portrait")],["landscape",l("Пейзажна","Landscape")]
@@ -302,6 +306,21 @@ function createStevoraManagement({call, supervisor, rest, tr, refresh, refreshBa
         }
         await call({type:"stevora/os/v2/panel/configure",...request,...update});
         await refresh();
+      },l("Запази","Save"),form=>{
+        const master=form.elements["all_rooms"];
+        const boxes=rooms.map(([id])=>form.elements["room:"+id]).filter(Boolean);
+        if(master){
+          master.addEventListener("change",()=>boxes.forEach(box=>{box.checked=master.checked;}));
+          for(const box of boxes)box.addEventListener("change",()=>{
+            master.checked=boxes.length>0&&boxes.every(item=>item.checked);
+          });
+        }
+        const note=document.createElement("p");note.className="muted";
+        note.textContent=l(
+          "Можеш да избереш няколко стаи или всички за централен панел. Устройствата остават ограничени от правата на HA акаунта; стаи без достъпни устройства ще се виждат празни.",
+          "Choose multiple rooms or all rooms for a central panel. Devices remain limited by the HA account permissions; rooms with no accessible devices appear empty."
+        );
+        form.append(note);
       });
     },l("Отвори","Open"));
   }
