@@ -162,7 +162,7 @@ class WallPanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reset["rebind_pending"])
         _, replacement = await self.command(self.api.enroll, self.user, panel_id="2" * 32, name="Replacement")
         self.assertEqual(replacement["status"], "pending")
-        self.assertEqual(await self.command(self.api.session, self.user), ("error", "unauthorized"))
+        self.assertEqual((await self.command(self.api.session, self.user))[1]["status"], "revoked")
         self.assertEqual(self.projection(self.manifest, self.user, panel=association())["entities"], [])
 
     async def test_action_receipt_requires_scope_confirmation_and_a_single_service_call(self):
