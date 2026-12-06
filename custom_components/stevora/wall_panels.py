@@ -275,16 +275,30 @@ async def list_panels(hass, connection, msg):
         return
     visits = hass.data[DOMAIN].get("_panel_last_seen", {})
     users = {user.id: user for user in await hass.auth.async_get_users()}
+    manifest = build_manifest(hass, entry, adaptive=True)
+    # This is advisory information for the administrator, not an authority grant.
+    # HA entity read/control policies still apply to every panel action.
+    visible_by_user = {}
+    def visible_rooms(user):
+        if not _eligible(user):
+            return []
+        if user.id not in visible_by_user:
+            projection = project_manifest_for_user(manifest, user)
+            visible_by_user[user.id] = [
+                room["id"] for room in projection["rooms"] if room["id"] != UNASSIGNED_ROOM
+            ]
+        return visible_by_user[user.id]
+
     panels = [{**_public(panel),
                "account_name": getattr(users.get(panel["user_id"]), "name", None),
                "account_active": _eligible(users.get(panel["user_id"])),
+               "account_visible_room_ids": visible_rooms(users.get(panel["user_id"])),
                "last_seen": visits.get((entry.entry_id, panel["panel_id"]))}
               for panel in panels_for_entry(hass, entry).values()]
     manager = panel_manager(hass)
     assigned = manager.data.get("panel_account_ids", {}).get(entry.entry_id, [])
     accounts = [{"id": user.id, "name": user.name or user.id, "active": user.is_active}
                 for user in users.values() if not user.is_admin and not user.system_generated]
-    manifest = build_manifest(hass, entry, adaptive=True)
     rooms = [room for room in manifest["rooms"] if room["id"] != UNASSIGNED_ROOM]
     connection.send_result(msg["id"], {"panels": panels, "rooms": rooms,
                                        "pipelines": available_pipelines(hass),
@@ -326,12 +340,17 @@ async def configure(hass, connection, msg):
             if not _eligible(user):
                 connection.send_error(msg["id"], "invalid_account", "The Panels account must be active and non-administrative")
                 return
-            visible = project_manifest_for_user(build_manifest(hass, entry, adaptive=True), user)
-            room_ids = {room["id"] for room in visible["rooms"]} - {UNASSIGNED_ROOM}
+            # Admin explicitly assigns rooms; HA permissions still limit which
+            # devices/actions the shared Panels account can read or control.
+            # Do not reject a valid room just because that account has no
+            # entities mapped to it yet (e.g. a central whole-home display).
+            room_ids = {
+                room["id"] for room in build_manifest(hass, entry, adaptive=True)["rooms"]
+            } - {UNASSIGNED_ROOM}
             allowed = set(msg.get("allowed_room_ids", []))
             room_id = msg.get("room_id")
             if not room_id or not {room_id, *allowed} <= room_ids:
-                connection.send_error(msg["id"], "invalid_room", "Choose rooms visible to the Panels account")
+                connection.send_error(msg["id"], "invalid_room", "Choose existing STEVORA rooms")
                 return
             pipeline_id = msg.get("pipeline_id")
             pipelines = {item["id"] for item in available_pipelines(hass)}

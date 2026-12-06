@@ -40,6 +40,10 @@ def project_manifest_for_user(manifest: dict, user, *, panel=None) -> dict:
         for item in manifest["entities"] if item["entity_id"] in visible
     ]
     visible_areas = {item["area_id"] for item in entities}
+    if panel is not None:
+        # Keep explicitly assigned room tabs even if HA currently exposes no
+        # entities in one of them. Never expand visible/controllable entities.
+        visible_areas.update(allowed_rooms)
     rooms = [
         room
         for room in manifest["rooms"]
