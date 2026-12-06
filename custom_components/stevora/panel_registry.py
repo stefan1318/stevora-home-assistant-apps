@@ -24,7 +24,7 @@ def panel_for_user(hass, entry, user, panel_id=None):
 
 
 def is_panel_account(hass, entry, user):
-    if entry is None or user is None:
+    if entry is None or user is None or not getattr(user, "id", None):
         return False
     manager = panel_manager(hass)
     assigned = manager.data.get("panel_account_ids", {}).get(entry.entry_id, []) if manager else []
